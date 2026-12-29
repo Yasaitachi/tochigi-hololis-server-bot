@@ -14,6 +14,7 @@ from features.db import (
     get_open_first_verify_channel,
     mark_first_verify_channel_closed,
     get_first_verify_channel_user_id,
+    get_verify_channel_id,
 )
 
 
@@ -187,6 +188,41 @@ class FirstVerifyDecisionView(discord.ui.View):
             await interaction.channel.send(
                 f"{applicant.mention} 第一認証を承認しました。ロール {first_role.mention} を付与しました。"
             )
+
+            second_verify_channel_id = get_verify_channel_id(interaction.guild.id)
+            second_verify_channel = (
+                interaction.guild.get_channel(second_verify_channel_id)
+                if second_verify_channel_id
+                else None
+            )
+            second_verify_text = (
+                f"\n第二認証チャンネル：{second_verify_channel.mention}"
+                if isinstance(second_verify_channel, discord.TextChannel)
+                else "\n運営から案内される第二認証チャンネルへ進んでください。"
+            )
+            dm_embed = discord.Embed(
+                title="第一認証完了",
+                description=(
+                    f"{interaction.guild.name} で第一認証が完了しました。\n"
+                    "続けて第二認証に進んでください。"
+                    f"{second_verify_text}"
+                ),
+                color=discord.Color.green()
+            )
+            dm_sent = True
+            try:
+                await applicant.send(embed=dm_embed)
+            except discord.Forbidden:
+                dm_sent = False
+            except discord.HTTPException:
+                dm_sent = False
+
+            if not dm_sent:
+                await interaction.channel.send(
+                    f"{applicant.mention} DMへ案内を送信できませんでした。"
+                    f"{second_verify_text}"
+                )
+
             status = "approved"
         else:
             await interaction.channel.send(
