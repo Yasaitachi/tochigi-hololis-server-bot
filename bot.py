@@ -793,9 +793,9 @@ async def rules_panel(interaction: discord.Interaction):
     await interaction.followup.send("ルールパネルを設置しました。（認証ボタンは専用認証コマンドで設置します）", ephemeral=True)
 
 
-@bot.tree.command(name="verify", description="このチャンネルに認証ボタンを設置し専用認証チャンネルに設定します")
+@bot.tree.command(name="secondverify", description="第2認証ボタンをこのチャンネルに設置し専用認証チャンネルに設定します")
 @app_commands.default_permissions(administrator=True)
-async def verify_panel(interaction: discord.Interaction):
+async def second_verify_panel(interaction: discord.Interaction):
     if interaction.guild is None or interaction.channel is None:
         await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
         return
