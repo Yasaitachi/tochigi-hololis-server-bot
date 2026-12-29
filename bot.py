@@ -1,5 +1,6 @@
 import os
 import datetime
+import asyncio
 
 import discord
 from discord import app_commands
@@ -219,6 +220,7 @@ class LiveBot(commands.Bot):
         intents.members = True
         super().__init__(command_prefix="!", intents=intents)
         self._commands_synced = False
+        self._commands_sync_lock = asyncio.Lock()
 
     async def setup_hook(self):
         """DB初期化・永続View登録・定期タスク開始を行う。"""
@@ -314,27 +316,25 @@ class LiveBot(commands.Bot):
 
     async def sync_target_guilds(self):
         """指定GUILD_IDまたはBot参加中のサーバーへスラッシュコマンドを同期する。"""
-        if self._commands_synced:
-            return
+        async with self._commands_sync_lock:
+            if GUILD_ID:
+                guild = discord.Object(id=GUILD_ID)
+                self.tree.copy_global_to(guild=guild)
+                await self.tree.sync(guild=guild)
+                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) に同期しました。")
+            else:
+                count = 0
+                for guild in self.guilds:
+                    try:
+                        self.tree.copy_global_to(guild=guild)
+                        await self.tree.sync(guild=guild)
+                        count += 1
+                        print(f"[コマンド同期] {guild.name} ({guild.id}) に同期しました。")
+                    except Exception as e:
+                        print(f"[コマンド同期エラー] {guild.name} ({guild.id}): {e}")
+                print(f"[コマンド同期完了] {count} サーバーに同期しました。")
 
-        if GUILD_ID:
-            guild = discord.Object(id=GUILD_ID)
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
-            print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) に同期しました。")
-        else:
-            count = 0
-            for guild in self.guilds:
-                try:
-                    self.tree.copy_global_to(guild=guild)
-                    await self.tree.sync(guild=guild)
-                    count += 1
-                    print(f"[コマンド同期] {guild.name} ({guild.id}) に同期しました。")
-                except Exception as e:
-                    print(f"[コマンド同期エラー] {guild.name} ({guild.id}): {e}")
-            print(f"[コマンド同期完了] {count} サーバーに同期しました。")
-
-        self._commands_synced = True
+            self._commands_synced = True
 
     async def on_ready(self):
         """起動完了時にコマンド同期を実行する。"""
@@ -506,6 +506,20 @@ async def live_dashboard(interaction: discord.Interaction):
     )
     await interaction.channel.send(embed=embed, view=AdminPanelView())
     await interaction.response.send_message("パネルを設置しました。", ephemeral=True)
+
+
+@bot.tree.command(name="add-dashbord", description="旧コマンド互換: ライブ感想投稿ダッシュボードを設置します")
+@app_commands.default_permissions(administrator=True)
+async def legacy_add_dashbord(interaction: discord.Interaction):
+    """移行中のDiscordクライアント向けに旧コマンド名を一時的に互換する。"""
+    await live_dashboard(interaction)
+
+
+@bot.tree.command(name="dashboard", description="旧コマンド互換: ライブ感想投稿ダッシュボードを設置します")
+@app_commands.default_permissions(administrator=True)
+async def legacy_dashboard(interaction: discord.Interaction):
+    """移行中のDiscordクライアント向けに旧コマンド名を一時的に互換する。"""
+    await live_dashboard(interaction)
 
 
 @bot.tree.command(name="support", description="お問い合わせパネルを設置します")
