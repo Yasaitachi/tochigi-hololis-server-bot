@@ -84,6 +84,49 @@ class RegionRoleSelectView(discord.ui.View):
         self.add_item(RegionRoleSelect(guild, region_name, current_role_id))
 
 
+class RegionRoleSettingsView(discord.ui.View):
+    """統合管理パネルから地域ロールを1エリアずつ設定するView。"""
+
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=180)
+
+    async def _open_region_select(
+        self,
+        interaction: discord.Interaction,
+        region_name: str
+    ):
+        if interaction.guild is None:
+            await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+        role = resolve_region_role(interaction.guild, region_name)
+        role_id = role.id if role else None
+        await interaction.response.send_message(
+            f"**{region_name}** に紐づけるロールを選択してください：",
+            view=RegionRoleSelectView(interaction.guild, region_name, role_id),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="那須エリア", style=discord.ButtonStyle.primary, row=0)
+    async def nasu_setting(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._open_region_select(interaction, "那須エリア")
+
+    @discord.ui.button(label="日光エリア", style=discord.ButtonStyle.primary, row=0)
+    async def nikko_setting(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._open_region_select(interaction, "日光エリア")
+
+    @discord.ui.button(label="県央エリア", style=discord.ButtonStyle.secondary, row=1)
+    async def kenou_setting(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._open_region_select(interaction, "県央エリア")
+
+    @discord.ui.button(label="県東エリア", style=discord.ButtonStyle.secondary, row=1)
+    async def kentou_setting(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._open_region_select(interaction, "県東エリア")
+
+    @discord.ui.button(label="県南エリア", style=discord.ButtonStyle.secondary, row=1)
+    async def kennan_setting(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._open_region_select(interaction, "県南エリア")
+
+
 class RegionRolePanelView(discord.ui.View):
     """5つの地域エリアロールをボタンで付与・解除できる永続View。"""
 

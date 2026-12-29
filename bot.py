@@ -38,6 +38,7 @@ from features.support import (
 )
 from features.region_role import (
     RegionRolePanelView,
+    RegionRoleSettingsView,
     resolve_region_role,
 )
 from features.mod_log import (
@@ -207,6 +208,96 @@ class MasterAdminPanelView(discord.ui.View):
             view=view,
             ephemeral=True
         )
+
+    @discord.ui.button(
+        label="地域ロールを設定",
+        style=discord.ButtonStyle.primary,
+        custom_id="master_set_region_roles_btn",
+        row=2
+    )
+    async def region_roles_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            "設定する地域を選択してください：",
+            view=RegionRoleSettingsView(interaction.guild),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="ルールパネルを設置",
+        style=discord.ButtonStyle.success,
+        custom_id="master_install_rules_btn",
+        row=3
+    )
+    async def install_rules_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        await interaction.channel.send(embeds=build_rule_embeds(), view=VerifyButtonView())
+        await interaction.response.send_message("ルールパネルを設置しました。", ephemeral=True)
+
+    @discord.ui.button(
+        label="地域選択パネルを設置",
+        style=discord.ButtonStyle.primary,
+        custom_id="master_install_region_btn",
+        row=3
+    )
+    async def install_region_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        status_lines = [
+            f"・**{area}**：{resolve_region_role(interaction.guild, area).mention if resolve_region_role(interaction.guild, area) else '未設定'}"
+            for area in REGION_AREAS
+        ]
+        embed = discord.Embed(
+            title="地域ロール 選択パネル",
+            description="下のボタンを押すと地域ロールの付与・解除を切り替えられます。\n\n" + "\n".join(status_lines),
+            color=discord.Color.blurple()
+        )
+        await interaction.channel.send(embed=embed, view=RegionRolePanelView())
+        await interaction.response.send_message("地域選択パネルを設置しました。", ephemeral=True)
+
+    @discord.ui.button(
+        label="ライブダッシュボードを設置",
+        style=discord.ButtonStyle.secondary,
+        custom_id="master_install_live_btn",
+        row=3
+    )
+    async def install_live_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        embed = discord.Embed(
+            title="ライブ感想投稿 管理パネル",
+            description="ライブ感想投稿の作成・削除とフォーラム設定を行えます。",
+            color=discord.Color.blue()
+        )
+        await interaction.channel.send(embed=embed, view=AdminPanelView())
+        await interaction.response.send_message("ライブダッシュボードを設置しました。", ephemeral=True)
+
+    @discord.ui.button(
+        label="お問い合わせパネルを設置",
+        style=discord.ButtonStyle.success,
+        custom_id="master_install_support_btn",
+        row=4
+    )
+    async def install_support_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        embed = discord.Embed(
+            title="お問い合わせパネル",
+            description="「お問い合わせをする」ボタンから専用チケットチャンネルを作成できます。",
+            color=discord.Color.green()
+        )
+        await interaction.channel.send(embed=embed, view=SupportPanelView())
+        await interaction.response.send_message("お問い合わせパネルを設置しました。", ephemeral=True)
 
 
 # ==========================================
@@ -408,138 +499,6 @@ async def admin_panel(interaction: discord.Interaction):
 
     await interaction.channel.send(embed=embed, view=MasterAdminPanelView())
     await interaction.response.send_message("管理者向け統合設定パネルを設置しました。", ephemeral=True)
-
-
-@bot.tree.command(name="region", description="地域ロールをボタンで付与・解除できるパネルを設置します")
-@app_commands.default_permissions(administrator=True)
-async def region_panel(interaction: discord.Interaction):
-    """那須・日光・県央・県東・県南エリアの地域ロールボタンパネルを設置する。"""
-    if interaction.guild is None or interaction.channel is None:
-        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
-        return
-
-    status_lines = []
-    for area in REGION_AREAS:
-        role = resolve_region_role(interaction.guild, area)
-        status_lines.append(f"・**{area}**：{role.mention if role else '未設定'}")
-
-    embed = discord.Embed(
-        title="地域ロール 選択パネル",
-        description=(
-            "下のボタンを押すと、該当する地域ロールの付与・解除を切り替えられます。\n"
-            "複数選択や解除もボタンからいつでも行えます。\n\n"
-            + "\n".join(status_lines)
-        ),
-        color=discord.Color.blurple()
-    )
-    await interaction.channel.send(embed=embed, view=RegionRolePanelView())
-    await interaction.response.send_message("地域ロール選択パネルを設置しました。", ephemeral=True)
-
-
-@bot.tree.command(name="welcome", description="ウェルカムメッセージの送信先を設定するパネルを設置します")
-@app_commands.default_permissions(administrator=True)
-async def join_message(interaction: discord.Interaction):
-    """ウェルカムメッセージ設定パネルを設置する。"""
-    if interaction.guild is None or interaction.channel is None:
-        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
-        return
-
-    current_ch_id = get_welcome_channel_id(interaction.guild_id)
-    current_ch = interaction.guild.get_channel(current_ch_id) if current_ch_id else None
-    current_label = current_ch.mention if isinstance(current_ch, discord.TextChannel) else "未設定"
-
-    embed = discord.Embed(
-        title="ウェルカムメッセージ 設定パネル",
-        description=(
-            "新規メンバーがサーバーに参加したときに送信するウェルカムメッセージの送信先チャンネルを設定できます。\n"
-            f"現在の送信先：{current_label}"
-        ),
-        color=discord.Color.teal()
-    )
-    await interaction.channel.send(embed=embed, view=WelcomePanelView())
-    await interaction.response.send_message("ウェルカムメッセージ設定パネルを設置しました。", ephemeral=True)
-
-
-@bot.tree.command(name="rules", description="ルールを表示し、「認証する」ボタンで認証ロールを付与するメッセージを設置します")
-@app_commands.default_permissions(administrator=True)
-async def rule_panel(interaction: discord.Interaction):
-    """カード形式のルールEmbedと永続「認証する」ボタンを設置し、認証ロール選択UIを返す。"""
-    if interaction.guild is None or interaction.channel is None:
-        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
-        return
-
-    await interaction.response.defer(ephemeral=True)
-
-    verify_role_id = get_verify_role_id(interaction.guild_id)
-    verify_role = interaction.guild.get_role(verify_role_id) if verify_role_id else None
-    role_text = verify_role.mention if verify_role else "未設定（下のセレクトメニューから選択してください）"
-
-    rule_embeds = build_rule_embeds()
-    await interaction.channel.send(embeds=rule_embeds, view=VerifyButtonView())
-
-    view = VerifyRoleSelectView(interaction.guild, verify_role_id)
-    await interaction.followup.send(
-        f"カード形式のルールと「認証する」ボタンを設置しました。\n"
-        f"現在の認証ロール：{role_text}\n変更する場合は下から選択してください：",
-        view=view,
-        ephemeral=True
-    )
-
-
-@bot.tree.command(name="live", description="ライブ感想投稿の作成・削除を行うダッシュボードを設置します")
-@app_commands.default_permissions(administrator=True)
-async def live_dashboard(interaction: discord.Interaction):
-    """ライブ感想投稿の管理パネルを設置する。"""
-    if interaction.guild is None or interaction.channel is None:
-        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
-        return
-
-    embed = discord.Embed(
-        title="ライブ感想投稿 管理パネル",
-        description=(
-            "1. **作成先フォーラムを設定** から投稿を作るフォーラムチャンネルを選びます。\n"
-            "2. **【現地ライブ感想】チャンネルを作成する** からライブ情報を入力すると、選択したフォーラム内に投稿が作成されます。\n"
-            "3. **投稿を削除** から作成した投稿を削除できます。\n"
-            "開演時間までは投稿がロックされ、時間になると自動でオープンします。"
-        ),
-        color=discord.Color.blue()
-    )
-    await interaction.channel.send(embed=embed, view=AdminPanelView())
-    await interaction.response.send_message("パネルを設置しました。", ephemeral=True)
-
-
-@bot.tree.command(name="add-dashbord", description="旧コマンド互換: ライブ感想投稿ダッシュボードを設置します")
-@app_commands.default_permissions(administrator=True)
-async def legacy_add_dashbord(interaction: discord.Interaction):
-    """移行中のDiscordクライアント向けに旧コマンド名を一時的に互換する。"""
-    await live_dashboard(interaction)
-
-
-@bot.tree.command(name="dashboard", description="旧コマンド互換: ライブ感想投稿ダッシュボードを設置します")
-@app_commands.default_permissions(administrator=True)
-async def legacy_dashboard(interaction: discord.Interaction):
-    """移行中のDiscordクライアント向けに旧コマンド名を一時的に互換する。"""
-    await live_dashboard(interaction)
-
-
-@bot.tree.command(name="support", description="お問い合わせパネルを設置します")
-@app_commands.default_permissions(administrator=True)
-async def support_panel(interaction: discord.Interaction):
-    """お問い合わせパネルを設置する。"""
-    if interaction.guild is None or interaction.channel is None:
-        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
-        return
-
-    embed = discord.Embed(
-        title="お問い合わせパネル",
-        description=(
-            "下の「**お問い合わせをする**」ボタンから内容と詳細を入力すると、専用のチケットチャンネルが作成されます。\n"
-            "作成したチャンネルは、ご本人と運営チームのみ閲覧できます。"
-        ),
-        color=discord.Color.green()
-    )
-    await interaction.channel.send(embed=embed, view=SupportPanelView())
-    await interaction.response.send_message("お問い合わせパネルを設置しました。", ephemeral=True)
 
 
 if __name__ == "__main__":
