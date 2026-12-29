@@ -81,6 +81,7 @@ class MasterAdminPanelView(discord.ui.View):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
 
         current_ch_id = get_welcome_channel_id(interaction.guild_id)
         current_ch = interaction.guild.get_channel(current_ch_id) if current_ch_id else None
@@ -90,7 +91,7 @@ class MasterAdminPanelView(discord.ui.View):
             interaction.guild,
             current_ch_id if isinstance(current_ch, discord.TextChannel) else None
         )
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"現在のウェルカム送信先：{current_label}\n変更先のチャンネルを選択してください：",
             view=view,
             ephemeral=True
@@ -109,13 +110,14 @@ class MasterAdminPanelView(discord.ui.View):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
 
         current_role_id = get_verify_role_id(interaction.guild_id)
         current_role = interaction.guild.get_role(current_role_id) if current_role_id else None
         role_label = current_role.mention if current_role else "未設定"
 
         view = VerifyRoleSelectView(interaction.guild, current_role_id)
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"現在の認証ロール：{role_label}\n変更するロールを選択してください：",
             view=view,
             ephemeral=True
@@ -134,6 +136,7 @@ class MasterAdminPanelView(discord.ui.View):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
 
         current_forum_id = get_target_forum_id(interaction.guild_id)
         current_forum = interaction.guild.get_channel(current_forum_id) if current_forum_id else None
@@ -143,7 +146,7 @@ class MasterAdminPanelView(discord.ui.View):
             interaction.guild,
             current_forum_id if isinstance(current_forum, discord.ForumChannel) else None
         )
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"現在の作成先フォーラム：{current_label}\n変更先のフォーラムチャンネルを選択してください：",
             view=view,
             ephemeral=True
@@ -162,6 +165,7 @@ class MasterAdminPanelView(discord.ui.View):
                 ephemeral=True
             )
             return
+        await interaction.response.defer(ephemeral=True)
 
         cat_id, role_id = get_support_settings(interaction.guild_id)
         cat = interaction.guild.get_channel(cat_id) if cat_id else None
@@ -175,7 +179,7 @@ class MasterAdminPanelView(discord.ui.View):
             cat_id if isinstance(cat, discord.CategoryChannel) else None,
             role_id if role is not None else None
         )
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"現在のお問い合わせ設定\n・カテゴリ：{cat_label}\n・運営チームロール：{role_label}\n\n変更する項目を選択してください：",
             view=view,
             ephemeral=True
@@ -194,6 +198,7 @@ class MasterAdminPanelView(discord.ui.View):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
 
         current_ch_id = get_mod_log_channel_id(interaction.guild_id)
         current_ch = interaction.guild.get_channel(current_ch_id) if current_ch_id else None
@@ -203,7 +208,7 @@ class MasterAdminPanelView(discord.ui.View):
             interaction.guild,
             current_ch_id if isinstance(current_ch, discord.TextChannel) else None
         )
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"現在のモデレーションログ送信先：{current_label}\n変更先のチャンネルを選択してください：",
             view=view,
             ephemeral=True
@@ -222,7 +227,8 @@ class MasterAdminPanelView(discord.ui.View):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(
             "設定する地域を選択してください：",
             view=RegionRoleSettingsView(interaction.guild),
             ephemeral=True
@@ -238,8 +244,9 @@ class MasterAdminPanelView(discord.ui.View):
         if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         await interaction.channel.send(embeds=build_rule_embeds(), view=VerifyButtonView())
-        await interaction.response.send_message("ルールパネルを設置しました。", ephemeral=True)
+        await interaction.followup.send("ルールパネルを設置しました。", ephemeral=True)
 
     @discord.ui.button(
         label="地域選択パネルを設置",
@@ -251,6 +258,7 @@ class MasterAdminPanelView(discord.ui.View):
         if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         status_lines = [
             f"・**{area}**：{resolve_region_role(interaction.guild, area).mention if resolve_region_role(interaction.guild, area) else '未設定'}"
             for area in REGION_AREAS
@@ -261,7 +269,7 @@ class MasterAdminPanelView(discord.ui.View):
             color=discord.Color.blurple()
         )
         await interaction.channel.send(embed=embed, view=RegionRolePanelView())
-        await interaction.response.send_message("地域選択パネルを設置しました。", ephemeral=True)
+        await interaction.followup.send("地域選択パネルを設置しました。", ephemeral=True)
 
     @discord.ui.button(
         label="ライブダッシュボードを設置",
@@ -273,13 +281,14 @@ class MasterAdminPanelView(discord.ui.View):
         if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         embed = discord.Embed(
             title="ライブ感想投稿 管理パネル",
             description="ライブ感想投稿の作成・削除とフォーラム設定を行えます。",
             color=discord.Color.blue()
         )
         await interaction.channel.send(embed=embed, view=AdminPanelView())
-        await interaction.response.send_message("ライブダッシュボードを設置しました。", ephemeral=True)
+        await interaction.followup.send("ライブダッシュボードを設置しました。", ephemeral=True)
 
     @discord.ui.button(
         label="お問い合わせパネルを設置",
@@ -291,13 +300,14 @@ class MasterAdminPanelView(discord.ui.View):
         if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
             return
+        await interaction.response.defer(ephemeral=True)
         embed = discord.Embed(
             title="お問い合わせパネル",
             description="「お問い合わせをする」ボタンから専用チケットチャンネルを作成できます。",
             color=discord.Color.green()
         )
         await interaction.channel.send(embed=embed, view=SupportPanelView())
-        await interaction.response.send_message("お問い合わせパネルを設置しました。", ephemeral=True)
+        await interaction.followup.send("お問い合わせパネルを設置しました。", ephemeral=True)
 
 
 # ==========================================
@@ -455,6 +465,7 @@ async def admin_panel(interaction: discord.Interaction):
     if interaction.guild is None or interaction.channel is None:
         await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
         return
+    await interaction.response.defer(ephemeral=True)
 
     welcome_ch_id = get_welcome_channel_id(interaction.guild_id)
     welcome_ch = interaction.guild.get_channel(welcome_ch_id) if welcome_ch_id else None
@@ -498,7 +509,7 @@ async def admin_panel(interaction: discord.Interaction):
     embed.add_field(name="地域ロール（5エリア）", value=region_label, inline=False)
 
     await interaction.channel.send(embed=embed, view=MasterAdminPanelView())
-    await interaction.response.send_message("管理者向け統合設定パネルを設置しました。", ephemeral=True)
+    await interaction.followup.send("管理者向け統合設定パネルを設置しました。", ephemeral=True)
 
 
 if __name__ == "__main__":
