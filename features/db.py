@@ -51,7 +51,10 @@ def init_db():
                 verify_role_id INTEGER,
                 welcome_channel_id INTEGER,
                 mod_log_channel_id INTEGER,
-                verify_channel_id INTEGER
+                verify_channel_id INTEGER,
+                first_verify_category_id INTEGER,
+                first_verify_role_id INTEGER,
+                first_verify_staff_role_id INTEGER
             )
         """)
 
@@ -66,6 +69,9 @@ def init_db():
             "welcome_channel_id": "INTEGER",
             "mod_log_channel_id": "INTEGER",
             "verify_channel_id": "INTEGER",
+            "first_verify_category_id": "INTEGER",
+            "first_verify_role_id": "INTEGER",
+            "first_verify_staff_role_id": "INTEGER",
         }
         for col_name, col_type in migrations.items():
             if col_name not in columns:
@@ -90,6 +96,16 @@ def init_db():
                 creator_id INTEGER,
                 subject TEXT,
                 detail TEXT,
+                status TEXT DEFAULT 'open',
+                created_at TEXT
+            )
+        """)
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS first_verify_channels (
+                channel_id INTEGER PRIMARY KEY,
+                guild_id INTEGER,
+                user_id INTEGER,
                 status TEXT DEFAULT 'open',
                 created_at TEXT
             )
@@ -390,6 +406,118 @@ def set_verify_channel_id(guild_id: int, channel_id: int | None):
     )
     conn.commit()
     conn.close()
+
+
+def get_first_verify_settings(guild_id: int) -> tuple[int | None, int | None, int | None]:
+    """第一認証のカテゴリ・付与ロール・運営ロールを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT first_verify_category_id, first_verify_role_id, first_verify_staff_role_id
+        FROM guild_settings WHERE guild_id = ?
+        """,
+        (guild_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return tuple(row) if row else (None, None, None)
+
+
+def set_first_verify_category_id(guild_id: int, category_id: int | None):
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET first_verify_category_id = ? WHERE guild_id = ?",
+        (category_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def set_first_verify_role_id(guild_id: int, role_id: int | None):
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET first_verify_role_id = ? WHERE guild_id = ?",
+        (role_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def set_first_verify_staff_role_id(guild_id: int, role_id: int | None):
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET first_verify_staff_role_id = ? WHERE guild_id = ?",
+        (role_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def create_first_verify_channel_record(
+    channel_id: int,
+    guild_id: int,
+    user_id: int,
+    created_at: str
+):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        INSERT OR REPLACE INTO first_verify_channels
+        (channel_id, guild_id, user_id, status, created_at)
+        VALUES (?, ?, ?, 'open', ?)
+        """,
+        (channel_id, guild_id, user_id, created_at)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_open_first_verify_channel(guild_id: int, user_id: int) -> int | None:
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT channel_id FROM first_verify_channels
+        WHERE guild_id = ? AND user_id = ? AND status = 'open'
+        ORDER BY created_at DESC LIMIT 1
+        """,
+        (guild_id, user_id)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def mark_first_verify_channel_closed(channel_id: int):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE first_verify_channels SET status = 'closed' WHERE channel_id = ?",
+        (channel_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_first_verify_channel_user_id(channel_id: int) -> int | None:
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT user_id FROM first_verify_channels WHERE channel_id = ?",
+        (channel_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
 
 
 def get_welcome_channel_id(guild_id: int) -> int | None:

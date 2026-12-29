@@ -17,6 +17,7 @@ from features.db import (
     set_verify_channel_id,
     get_welcome_channel_id,
     get_mod_log_channel_id,
+    get_first_verify_settings,
 )
 from features.welcome_verify import (
     build_rule_embeds,
@@ -45,6 +46,12 @@ from features.region_role import (
 from features.mod_log import (
     ModLogChannelSelectView,
     send_mod_log,
+)
+from features.first_verify import (
+    FirstVerifyStartView,
+    FirstVerifyDecisionView,
+    FirstVerifySettingsView,
+    get_first_verify_settings,
 )
 
 # ==========================================
@@ -235,6 +242,26 @@ class MasterAdminPanelView(discord.ui.View):
             ephemeral=True
         )
 
+    @discord.ui.button(
+        label="第一認証を設定",
+        style=discord.ButtonStyle.danger,
+        custom_id="master_set_first_verify_btn",
+        row=3
+    )
+    async def first_verify_settings_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(
+            "第一認証のカテゴリ・付与ロール・確認ロールを設定してください：",
+            view=FirstVerifySettingsView(interaction.guild),
+            ephemeral=True
+        )
+
 
 
 # ==========================================
@@ -260,6 +287,8 @@ class LiveBot(commands.Bot):
         self.add_view(WelcomePanelView())
         self.add_view(MasterAdminPanelView())
         self.add_view(RegionRolePanelView())
+        self.add_view(FirstVerifyStartView())
+        self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
 
     async def _fetch_audit_entry(
@@ -447,6 +476,14 @@ async def admin_panel(interaction: discord.Interaction):
         region_status_lines.append(f"・{area}：{resolved.mention if resolved else '未設定'}")
     region_label = "\n".join(region_status_lines)
 
+    first_category_id, first_role_id, first_staff_role_id = get_first_verify_settings(interaction.guild_id)
+    first_category = interaction.guild.get_channel(first_category_id) if first_category_id else None
+    first_role = interaction.guild.get_role(first_role_id) if first_role_id else None
+    first_staff_role = interaction.guild.get_role(first_staff_role_id) if first_staff_role_id else None
+    first_category_label = f"`{first_category.name}`" if isinstance(first_category, discord.CategoryChannel) else "未設定"
+    first_role_label = first_role.mention if first_role else "未設定"
+    first_staff_label = first_staff_role.mention if first_staff_role else "未設定"
+
     embed = discord.Embed(
         title="管理者向け 統合設定パネル",
         description="Botの各種設定をボタンからまとめて変更できます。",
@@ -459,9 +496,47 @@ async def admin_panel(interaction: discord.Interaction):
     embed.add_field(name="運営チームロール", value=support_role_label, inline=True)
     embed.add_field(name="モデレーションログ先", value=mod_log_label, inline=True)
     embed.add_field(name="地域ロール（5エリア）", value=region_label, inline=False)
+    embed.add_field(name="第一認証カテゴリ", value=first_category_label, inline=True)
+    embed.add_field(name="第一認証ロール", value=first_role_label, inline=True)
+    embed.add_field(name="第一認証確認ロール", value=first_staff_label, inline=True)
 
     await interaction.channel.send(embed=embed, view=MasterAdminPanelView())
     await interaction.followup.send("管理者向け統合設定パネルを設置しました。", ephemeral=True)
+
+
+@bot.tree.command(name="firstverify", description="第一認証を開始するパネルを設置します")
+@app_commands.default_permissions(administrator=True)
+async def first_verify_panel(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.channel is None:
+        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+
+    category_id, role_id, staff_role_id = get_first_verify_settings(interaction.guild_id)
+    category = interaction.guild.get_channel(category_id) if category_id else None
+    role = interaction.guild.get_role(role_id) if role_id else None
+    staff_role = interaction.guild.get_role(staff_role_id) if staff_role_id else None
+
+    embed = discord.Embed(
+        title="第一認証",
+        description=(
+            "「第一認証を始める」ボタンを押すと、本人と確認ロールのみ閲覧できる専用チャンネルを作成します。\n"
+            "作成後は出身県確認ページとスクリーンショットの送付案内が表示されます。"
+        ),
+        color=discord.Color.orange()
+    )
+    embed.add_field(
+        name="現在の設定",
+        value=(
+            f"・カテゴリ：`{category.name}`\n" if isinstance(category, discord.CategoryChannel)
+            else "・カテゴリ：未設定\n"
+        )
+        + (f"・付与ロール：{role.mention}\n" if role else "・付与ロール：未設定\n")
+        + (f"・確認ロール：{staff_role.mention}" if staff_role else "・確認ロール：未設定"),
+        inline=False
+    )
+    await interaction.channel.send(embed=embed, view=FirstVerifyStartView())
+    await interaction.followup.send("第一認証開始パネルを設置しました。", ephemeral=True)
 
 
 @bot.tree.command(name="rules", description="ルールパネルを設置します")
