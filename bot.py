@@ -51,7 +51,6 @@ from features.first_verify import (
     FirstVerifyStartView,
     FirstVerifyDecisionView,
     FirstVerifySettingsView,
-    get_first_verify_settings,
 )
 
 # ==========================================
@@ -77,7 +76,7 @@ class MasterAdminPanelView(discord.ui.View):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="ウェルカム送信先を設定",
+        label="ウェルカム送信先",
         style=discord.ButtonStyle.primary,
         custom_id="master_set_welcome_channel_btn",
         row=0
@@ -106,7 +105,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="認証ロールを設定",
+        label="1. 第二認証ロールを設定",
         style=discord.ButtonStyle.success,
         custom_id="master_set_verify_role_btn",
         row=0
@@ -261,6 +260,57 @@ class MasterAdminPanelView(discord.ui.View):
             view=FirstVerifySettingsView(interaction.guild),
             ephemeral=True
         )
+
+    @discord.ui.button(
+        label="設定状況を確認",
+        style=discord.ButtonStyle.secondary,
+        custom_id="master_check_setup_status_btn",
+        row=4
+    )
+    async def setup_status_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+
+        welcome_id = get_welcome_channel_id(interaction.guild_id)
+        verify_role_id = get_verify_role_id(interaction.guild_id)
+        forum_id = get_target_forum_id(interaction.guild_id)
+        cat_id, support_role_id = get_support_settings(interaction.guild_id)
+        mod_log_id = get_mod_log_channel_id(interaction.guild_id)
+        first_cat_id, first_role_id, first_staff_role_id = get_first_verify_settings(interaction.guild_id)
+
+        checks = [
+            ("ウェルカム送信先", interaction.guild.get_channel(welcome_id) if welcome_id else None),
+            ("第二認証ロール", interaction.guild.get_role(verify_role_id) if verify_role_id else None),
+            ("ライブ感想フォーラム", interaction.guild.get_channel(forum_id) if forum_id else None),
+            ("お問い合わせカテゴリ", interaction.guild.get_channel(cat_id) if cat_id else None),
+            ("お問い合わせ運営ロール", interaction.guild.get_role(support_role_id) if support_role_id else None),
+            ("モデレーションログ先", interaction.guild.get_channel(mod_log_id) if mod_log_id else None),
+            ("第一認証カテゴリ", interaction.guild.get_channel(first_cat_id) if first_cat_id else None),
+            ("第一認証付与ロール", interaction.guild.get_role(first_role_id) if first_role_id else None),
+            ("第一認証確認ロール", interaction.guild.get_role(first_staff_role_id) if first_staff_role_id else None),
+        ]
+
+        missing = [name for name, value in checks if value is None]
+        lines = [
+            f"{'✅' if value is not None else '⚠️'} {name}"
+            for name, value in checks
+        ]
+        description = "\n".join(lines)
+        if missing:
+            description += "\n\n未設定: " + "、".join(missing)
+
+        embed = discord.Embed(
+            title="運営設定状況",
+            description=description,
+            color=discord.Color.green() if not missing else discord.Color.orange()
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 

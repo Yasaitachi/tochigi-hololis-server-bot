@@ -31,7 +31,7 @@ class FirstVerifyCategorySelect(discord.ui.Select):
             options.append(discord.SelectOption(label="カテゴリがありません", value="none"))
 
         super().__init__(
-            placeholder="第一認証チャンネルのカテゴリを選択...",
+            placeholder="1. 第一認証チャンネルのカテゴリを選択...",
             options=options,
             min_values=1,
             max_values=1,
@@ -70,7 +70,7 @@ class FirstVerifyRoleSelect(discord.ui.Select):
             options.append(discord.SelectOption(label="ロールがありません", value="none"))
 
         super().__init__(
-            placeholder="第一認証で付与するロールを選択...",
+            placeholder="2. 第一認証で付与するロールを選択...",
             options=options,
             min_values=1,
             max_values=1,
@@ -109,7 +109,7 @@ class FirstVerifyStaffRoleSelect(discord.ui.Select):
             options.append(discord.SelectOption(label="ロールがありません", value="none"))
 
         super().__init__(
-            placeholder="第一認証を確認できる運営ロールを選択...",
+            placeholder="3. 第一認証を確認できる運営ロールを選択...",
             options=options,
             min_values=1,
             max_values=1,
@@ -132,7 +132,7 @@ class FirstVerifyStaffRoleSelect(discord.ui.Select):
 class FirstVerifySettingsView(discord.ui.View):
     def __init__(self, guild: discord.Guild):
         category_id, role_id, staff_role_id = get_first_verify_settings(guild.id)
-        super().__init__(timeout=180)
+        super().__init__(timeout=300)
         self.add_item(FirstVerifyCategorySelect(guild, category_id))
         self.add_item(FirstVerifyRoleSelect(guild, role_id))
         self.add_item(FirstVerifyStaffRoleSelect(guild, staff_role_id))
