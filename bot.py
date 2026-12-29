@@ -670,6 +670,11 @@ async def member_stats_channels(interaction: discord.Interaction):
                     name=name,
                     category=None,
                     user_limit=0,
+                    overwrites={
+                        interaction.guild.default_role: discord.PermissionOverwrite(
+                            connect=False
+                        )
+                    },
                     reason="人数表示用ボイスチャンネルの作成"
                 )
             except discord.Forbidden:
@@ -686,7 +691,22 @@ async def member_stats_channels(interaction: discord.Interaction):
                 return
         elif channel.category is not None:
             try:
-                await channel.edit(category=None, reason="人数表示チャンネルをカテゴリ外へ移動")
+                await channel.edit(
+                    category=None,
+                    reason="人数表示チャンネルをカテゴリ外へ移動"
+                )
+            except discord.HTTPException:
+                pass
+        if isinstance(channel, discord.VoiceChannel):
+            try:
+                await channel.edit(
+                    overwrites={
+                        interaction.guild.default_role: discord.PermissionOverwrite(
+                            connect=False
+                        )
+                    },
+                    reason="人数表示チャンネルを入室不可に設定"
+                )
             except discord.HTTPException:
                 pass
         created.append(channel)
