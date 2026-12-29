@@ -346,13 +346,18 @@ class LiveBot(commands.Bot):
         async with self._commands_sync_lock:
             if GUILD_ID:
                 guild = discord.Object(id=GUILD_ID)
+                self.tree.clear_commands(guild=guild)
+                await self.tree.sync(guild=guild)
                 self.tree.copy_global_to(guild=guild)
                 await self.tree.sync(guild=guild)
-                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) に同期しました。")
+                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) の旧コマンドを削除し再同期しました。")
             else:
                 count = 0
                 for guild in self.guilds:
                     try:
+                        guild_object = discord.Object(id=guild.id)
+                        self.tree.clear_commands(guild=guild_object)
+                        await self.tree.sync(guild=guild_object)
                         self.tree.copy_global_to(guild=guild)
                         await self.tree.sync(guild=guild)
                         count += 1
@@ -370,6 +375,13 @@ class LiveBot(commands.Bot):
         except Exception as e:
             print(f"[コマンド同期エラー] {e}")
         print(f"ログイン完了: {self.user} (ID: {self.user.id})")
+
+    async def on_resumed(self):
+        """Discord再接続時にもコマンド一覧を再同期する。"""
+        try:
+            await self.sync_target_guilds()
+        except Exception as e:
+            print(f"[再接続コマンド同期エラー] {e}")
 
     async def on_member_join(self, member: discord.Member):
         """新規メンバー参加時にウェルカムメッセージを送信する。"""
