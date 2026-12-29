@@ -258,6 +258,12 @@ class FirstVerifyStartView(discord.ui.View):
                 ephemeral=True
             )
             return
+        if first_role in interaction.user.roles:
+            await interaction.response.send_message(
+                "第一認証はすでに完了しています。このボタンは実行できません。",
+                ephemeral=True
+            )
+            return
         if staff_role is None:
             await interaction.response.send_message(
                 "第一認証確認ロールが未設定です。管理者に設定を依頼してください。",
