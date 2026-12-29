@@ -5,6 +5,7 @@ from features.db import (
     set_verify_role_id,
     get_welcome_channel_id,
     set_welcome_channel_id,
+    get_verify_channel_id,
 )
 from rule_content import RULE_CARDS, RULE_EMBED_FOOTER
 
@@ -143,7 +144,7 @@ class VerifyRoleSelectView(discord.ui.View):
 
 
 class VerifyButtonView(discord.ui.View):
-    """ルールメッセージに設置する永続「認証する」ボタンView。"""
+    """専用認証チャンネルに設置する永続「認証する」ボタンView。"""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -151,13 +152,21 @@ class VerifyButtonView(discord.ui.View):
     @discord.ui.button(
         label="認証する",
         style=discord.ButtonStyle.success,
-        custom_id="verify_rule_accept_btn",
+        custom_id="verify_channel_accept_btn",
         row=0
     )
     async def verify_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        """押下ユーザーの認証ロールを付与または解除する。"""
+        """専用チャンネル内で押下ユーザーの認証ロールを付与する。"""
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+
+        verify_channel_id = get_verify_channel_id(interaction.guild_id)
+        if verify_channel_id is None or interaction.channel_id != verify_channel_id:
+            await interaction.response.send_message(
+                "認証は専用の認証チャンネルで行ってください。",
+                ephemeral=True
+            )
             return
 
         role_id = get_verify_role_id(interaction.guild_id)
@@ -178,9 +187,8 @@ class VerifyButtonView(discord.ui.View):
 
         try:
             if role in interaction.user.roles:
-                await interaction.user.remove_roles(role, reason="認証ボタンによる認証ロール解除")
                 await interaction.response.send_message(
-                    f"認証ロール **{role.name}** を解除しました。",
+                    f"認証済みです。ロール **{role.name}** はすでに付与されています。",
                     ephemeral=True
                 )
             else:

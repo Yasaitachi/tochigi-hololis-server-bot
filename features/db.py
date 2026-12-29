@@ -50,7 +50,8 @@ def init_db():
                 ticket_counter INTEGER DEFAULT 0,
                 verify_role_id INTEGER,
                 welcome_channel_id INTEGER,
-                mod_log_channel_id INTEGER
+                mod_log_channel_id INTEGER,
+                verify_channel_id INTEGER
             )
         """)
 
@@ -64,6 +65,7 @@ def init_db():
             "verify_role_id": "INTEGER",
             "welcome_channel_id": "INTEGER",
             "mod_log_channel_id": "INTEGER",
+            "verify_channel_id": "INTEGER",
         }
         for col_name, col_type in migrations.items():
             if col_name not in columns:
@@ -361,6 +363,30 @@ def set_verify_role_id(guild_id: int, role_id: int | None):
     c.execute(
         "UPDATE guild_settings SET verify_role_id = ? WHERE guild_id = ?",
         (role_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_verify_channel_id(guild_id: int) -> int | None:
+    """専用認証チャンネルIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT verify_channel_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_verify_channel_id(guild_id: int, channel_id: int | None):
+    """専用認証チャンネルIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET verify_channel_id = ? WHERE guild_id = ?",
+        (channel_id, guild_id)
     )
     conn.commit()
     conn.close()

@@ -14,6 +14,7 @@ from features.db import (
     get_target_forum_id,
     get_support_settings,
     get_verify_role_id,
+    set_verify_channel_id,
     get_welcome_channel_id,
     get_mod_log_channel_id,
 )
@@ -463,15 +464,49 @@ async def admin_panel(interaction: discord.Interaction):
     await interaction.followup.send("管理者向け統合設定パネルを設置しました。", ephemeral=True)
 
 
-@bot.tree.command(name="rules", description="ルールと認証ボタンのパネルを設置します")
+@bot.tree.command(name="rules", description="ルールパネルを設置します")
 @app_commands.default_permissions(administrator=True)
 async def rules_panel(interaction: discord.Interaction):
     if interaction.guild is None or interaction.channel is None:
         await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
         return
     await interaction.response.defer(ephemeral=True)
-    await interaction.channel.send(embeds=build_rule_embeds(), view=VerifyButtonView())
-    await interaction.followup.send("ルールパネルを設置しました。", ephemeral=True)
+    await interaction.channel.send(embeds=build_rule_embeds())
+    await interaction.followup.send("ルールパネルを設置しました。（認証ボタンは専用認証コマンドで設置します）", ephemeral=True)
+
+
+@bot.tree.command(name="verify", description="このチャンネルに認証ボタンを設置し専用認証チャンネルに設定します")
+@app_commands.default_permissions(administrator=True)
+async def verify_panel(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.channel is None:
+        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
+        return
+
+    role_id = get_verify_role_id(interaction.guild_id)
+    role = interaction.guild.get_role(role_id) if role_id else None
+    if role is None:
+        await interaction.response.send_message(
+            "認証ロールが未設定です。先に `/admin` の「認証ロールを設定」でロールを設定してください。",
+            ephemeral=True
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    set_verify_channel_id(interaction.guild_id, interaction.channel_id)
+    embed = discord.Embed(
+        title="サーバー認証",
+        description=(
+            "下の「認証する」ボタンを押すと認証ロールを付与します。\n"
+            "このボタンはこの専用認証チャンネル内でのみ使用できます。"
+        ),
+        color=discord.Color.green()
+    )
+    embed.add_field(name="付与ロール", value=role.mention, inline=False)
+    await interaction.channel.send(embed=embed, view=VerifyButtonView())
+    await interaction.followup.send(
+        f"専用認証チャンネルを {interaction.channel.mention} に設定し、認証ボタンを設置しました。",
+        ephemeral=True
+    )
 
 
 @bot.tree.command(name="region", description="地域ロール選択パネルを設置します")
