@@ -349,13 +349,18 @@ class LiveBot(commands.Bot):
 
             if GUILD_ID:
                 guild = discord.Object(id=GUILD_ID)
+                self.tree.clear_commands(guild=guild)
+                await self.tree.sync(guild=guild)
                 self.tree.copy_global_to(guild=guild)
                 await self.tree.sync(guild=guild)
-                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) のコマンドを同期しました。")
+                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) の旧コマンドを削除して同期しました。")
             else:
                 count = 0
                 for guild in self.guilds:
                     try:
+                        guild_object = discord.Object(id=guild.id)
+                        self.tree.clear_commands(guild=guild_object)
+                        await self.tree.sync(guild=guild_object)
                         self.tree.copy_global_to(guild=guild)
                         await self.tree.sync(guild=guild)
                         count += 1
