@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import re
 
 import discord
 
@@ -303,8 +304,12 @@ class FirstVerifyStartView(discord.ui.View):
         }
 
         try:
+            safe_name = re.sub(r"[^\w一-龯ぁ-んァ-ヶー]", "-", interaction.user.display_name)
+            safe_name = re.sub(r"-+", "-", safe_name).strip("-")
+            safe_name = safe_name or f"user-{interaction.user.id}"
+            channel_name = f"{safe_name}-の認証"[:100]
             channel = await interaction.guild.create_text_channel(
-                name=f"first-verify-{interaction.user.id}",
+                name=channel_name,
                 category=category,
                 overwrites=overwrites,
                 topic=f"第一認証 | 審査対象: {interaction.user} ({interaction.user.id})",
