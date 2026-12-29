@@ -211,7 +211,10 @@ class FirstVerifyDecisionView(discord.ui.View):
             )
             dm_sent = True
             try:
-                await applicant.send(embed=dm_embed)
+                await applicant.send(
+                    content=f"{applicant.mention}",
+                    embed=dm_embed
+                )
             except discord.Forbidden:
                 dm_sent = False
             except discord.HTTPException:
