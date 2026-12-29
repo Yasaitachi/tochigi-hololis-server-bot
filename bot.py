@@ -512,28 +512,13 @@ async def first_verify_panel(interaction: discord.Interaction):
         return
     await interaction.response.defer(ephemeral=True)
 
-    category_id, role_id, staff_role_id = get_first_verify_settings(interaction.guild_id)
-    category = interaction.guild.get_channel(category_id) if category_id else None
-    role = interaction.guild.get_role(role_id) if role_id else None
-    staff_role = interaction.guild.get_role(staff_role_id) if staff_role_id else None
-
     embed = discord.Embed(
         title="第一認証",
         description=(
-            "「第一認証を始める」ボタンを押すと、本人と確認ロールのみ閲覧できる専用チャンネルを作成します。\n"
-            "作成後は出身県確認ページとスクリーンショットの送付案内が表示されます。"
+            "下のボタンを押すと、あなたと運営チーム専用の認証チャンネルが作成されます。\n"
+            "作成されたチャンネルに記載された方法で認証をしてください。"
         ),
         color=discord.Color.orange()
-    )
-    embed.add_field(
-        name="現在の設定",
-        value=(
-            f"・カテゴリ：`{category.name}`\n" if isinstance(category, discord.CategoryChannel)
-            else "・カテゴリ：未設定\n"
-        )
-        + (f"・付与ロール：{role.mention}\n" if role else "・付与ロール：未設定\n")
-        + (f"・確認ロール：{staff_role.mention}" if staff_role else "・確認ロール：未設定"),
-        inline=False
     )
     await interaction.channel.send(embed=embed, view=FirstVerifyStartView())
     await interaction.followup.send("第一認証開始パネルを設置しました。", ephemeral=True)
