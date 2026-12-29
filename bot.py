@@ -344,20 +344,18 @@ class LiveBot(commands.Bot):
     async def sync_target_guilds(self):
         """指定GUILD_IDまたはBot参加中のサーバーへスラッシュコマンドを同期する。"""
         async with self._commands_sync_lock:
+            if self._commands_synced:
+                return
+
             if GUILD_ID:
                 guild = discord.Object(id=GUILD_ID)
-                self.tree.clear_commands(guild=guild)
-                await self.tree.sync(guild=guild)
                 self.tree.copy_global_to(guild=guild)
                 await self.tree.sync(guild=guild)
-                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) の旧コマンドを削除し再同期しました。")
+                print(f"[コマンド同期] 指定GUILD_ID ({GUILD_ID}) のコマンドを同期しました。")
             else:
                 count = 0
                 for guild in self.guilds:
                     try:
-                        guild_object = discord.Object(id=guild.id)
-                        self.tree.clear_commands(guild=guild_object)
-                        await self.tree.sync(guild=guild_object)
                         self.tree.copy_global_to(guild=guild)
                         await self.tree.sync(guild=guild)
                         count += 1
@@ -382,6 +380,24 @@ class LiveBot(commands.Bot):
             await self.sync_target_guilds()
         except Exception as e:
             print(f"[再接続コマンド同期エラー] {e}")
+
+    async def on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError
+    ):
+        """期限切れインタラクションを通常の操作ログと同じノイズから除外する。"""
+        original = getattr(error, "original", error)
+        if isinstance(original, discord.NotFound) and getattr(original, "code", None) == 10062:
+            print(
+                f"[インタラクション期限切れ] "
+                f"guild={interaction.guild_id} user={interaction.user.id}"
+            )
+            return
+        print(
+            f"[スラッシュコマンドエラー] "
+            f"guild={interaction.guild_id} user={interaction.user.id}: {error}"
+        )
 
     async def on_member_join(self, member: discord.Member):
         """新規メンバー参加時にウェルカムメッセージを送信する。"""
