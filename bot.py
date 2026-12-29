@@ -264,6 +264,46 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
+        label="人数表示チャンネルを削除",
+        style=discord.ButtonStyle.danger,
+        custom_id="master_delete_member_stats_btn",
+        row=3
+    )
+    async def delete_member_stats_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("このボタンは管理者のみ操作できます。", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        channel_ids = get_member_stats_channel_ids(interaction.guild.id)
+        deleted = 0
+        for channel_id in channel_ids:
+            if channel_id is None:
+                continue
+            channel = interaction.guild.get_channel(channel_id)
+            if isinstance(channel, discord.VoiceChannel):
+                try:
+                    await channel.delete(reason="運営パネルから人数表示チャンネルを削除")
+                    deleted += 1
+                except discord.Forbidden:
+                    await interaction.followup.send(
+                        "人数表示チャンネルを削除する権限がありません。",
+                        ephemeral=True
+                    )
+                    return
+                except discord.NotFound:
+                    pass
+
+        set_member_stats_channel_ids(interaction.guild.id, None, None, None)
+        await interaction.followup.send(
+            f"人数表示チャンネルを {deleted}件削除しました。",
+            ephemeral=True
+        )
+
+    @discord.ui.button(
         label="設定状況を確認",
         style=discord.ButtonStyle.secondary,
         custom_id="master_check_setup_status_btn",
@@ -622,14 +662,13 @@ async def member_stats_channels(interaction: discord.Interaction):
         "運営チーム: 計算中",
         "認証済み: 計算中",
     )
-    category = interaction.channel.category if isinstance(interaction.channel, discord.TextChannel) else None
     created = []
-    for index, (channel, name) in enumerate(zip(channels, names)):
+    for channel, name in zip(channels, names):
         if channel is None:
             try:
                 channel = await interaction.guild.create_voice_channel(
                     name=name,
-                    category=category,
+                    category=None,
                     user_limit=0,
                     reason="人数表示用ボイスチャンネルの作成"
                 )
@@ -645,6 +684,11 @@ async def member_stats_channels(interaction: discord.Interaction):
                     ephemeral=True
                 )
                 return
+        elif channel.category is not None:
+            try:
+                await channel.edit(category=None, reason="人数表示チャンネルをカテゴリ外へ移動")
+            except discord.HTTPException:
+                pass
         created.append(channel)
 
     set_member_stats_channel_ids(
@@ -660,6 +704,40 @@ async def member_stats_channels(interaction: discord.Interaction):
         "・運営チームロール人数\n"
         "・認証ロール人数\n"
         "人数制限は設定していません。更新間隔は1分です。",
+        ephemeral=True
+    )
+
+
+@bot.tree.command(name="statsdelete", description="人数表示用ボイスチャンネルを削除します")
+@app_commands.default_permissions(administrator=True)
+async def member_stats_delete(interaction: discord.Interaction):
+    if interaction.guild is None:
+        await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    channel_ids = get_member_stats_channel_ids(interaction.guild.id)
+    deleted = 0
+    for channel_id in channel_ids:
+        if channel_id is None:
+            continue
+        channel = interaction.guild.get_channel(channel_id)
+        if isinstance(channel, discord.VoiceChannel):
+            try:
+                await channel.delete(reason="人数表示チャンネルの削除")
+                deleted += 1
+            except discord.Forbidden:
+                await interaction.followup.send(
+                    "人数表示チャンネルを削除する権限がありません。",
+                    ephemeral=True
+                )
+                return
+            except discord.NotFound:
+                pass
+
+    set_member_stats_channel_ids(interaction.guild.id, None, None, None)
+    await interaction.followup.send(
+        f"人数表示チャンネルを {deleted}件削除しました。",
         ephemeral=True
     )
 
