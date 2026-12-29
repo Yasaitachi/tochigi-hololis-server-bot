@@ -54,7 +54,10 @@ def init_db():
                 verify_channel_id INTEGER,
                 first_verify_category_id INTEGER,
                 first_verify_role_id INTEGER,
-                first_verify_staff_role_id INTEGER
+                first_verify_staff_role_id INTEGER,
+                stats_total_channel_id INTEGER,
+                stats_staff_channel_id INTEGER,
+                stats_verify_channel_id INTEGER
             )
         """)
 
@@ -72,6 +75,9 @@ def init_db():
             "first_verify_category_id": "INTEGER",
             "first_verify_role_id": "INTEGER",
             "first_verify_staff_role_id": "INTEGER",
+            "stats_total_channel_id": "INTEGER",
+            "stats_staff_channel_id": "INTEGER",
+            "stats_verify_channel_id": "INTEGER",
         }
         for col_name, col_type in migrations.items():
             if col_name not in columns:
@@ -563,6 +569,45 @@ def set_mod_log_channel_id(guild_id: int, channel_id: int | None):
     c.execute(
         "UPDATE guild_settings SET mod_log_channel_id = ? WHERE guild_id = ?",
         (channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_member_stats_channel_ids(guild_id: int) -> tuple[int | None, int | None, int | None]:
+    """合計・運営・認証済み人数表示ボイスチャンネルのIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT stats_total_channel_id, stats_staff_channel_id, stats_verify_channel_id
+        FROM guild_settings WHERE guild_id = ?
+        """,
+        (guild_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return tuple(row) if row else (None, None, None)
+
+
+def set_member_stats_channel_ids(
+    guild_id: int,
+    total_channel_id: int | None,
+    staff_channel_id: int | None,
+    verify_channel_id: int | None
+):
+    """人数表示ボイスチャンネルのIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        UPDATE guild_settings
+        SET stats_total_channel_id = ?, stats_staff_channel_id = ?, stats_verify_channel_id = ?
+        WHERE guild_id = ?
+        """,
+        (total_channel_id, staff_channel_id, verify_channel_id, guild_id)
     )
     conn.commit()
     conn.close()

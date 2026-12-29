@@ -18,6 +18,8 @@ from features.db import (
     get_welcome_channel_id,
     get_mod_log_channel_id,
     get_first_verify_settings,
+    get_member_stats_channel_ids,
+    set_member_stats_channel_ids,
 )
 from features.welcome_verify import (
     build_rule_embeds,
@@ -340,6 +342,7 @@ class LiveBot(commands.Bot):
         self.add_view(FirstVerifyStartView())
         self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
+        self.update_member_stats_task.start()
 
     async def _fetch_audit_entry(
         self,
@@ -480,6 +483,51 @@ class LiveBot(commands.Bot):
         """新規メンバー参加時にウェルカムメッセージを送信する。"""
         await dispatch_welcome_message(self, member)
 
+    async def _update_member_stats(self, guild: discord.Guild):
+        """BOTを除く人数を表示ボイスチャンネル名へ反映する。"""
+        total_channel_id, staff_channel_id, verify_channel_id = get_member_stats_channel_ids(guild.id)
+        if not any((total_channel_id, staff_channel_id, verify_channel_id)):
+            return
+
+        members = [member for member in guild.members if not member.bot]
+        total_count = len(members)
+        _, staff_role_id = get_support_settings(guild.id)
+        verify_role_id = get_verify_role_id(guild.id)
+        staff_role = guild.get_role(staff_role_id) if staff_role_id else None
+        verify_role = guild.get_role(verify_role_id) if verify_role_id else None
+
+        staff_count = sum(
+            1 for member in members
+            if staff_role is not None and staff_role in member.roles
+        )
+        verify_count = sum(
+            1 for member in members
+            if verify_role is not None and verify_role in member.roles
+        )
+
+        stats = (
+            (total_channel_id, f"メンバー数: {total_count}人"),
+            (staff_channel_id, f"運営チーム: {staff_count}人"),
+            (verify_channel_id, f"認証済み: {verify_count}人"),
+        )
+        for channel_id, name in stats:
+            if channel_id is None:
+                continue
+            channel = guild.get_channel(channel_id)
+            if isinstance(channel, discord.VoiceChannel) and channel.name != name:
+                try:
+                    await channel.edit(name=name, reason="人数表示の定期更新")
+                except discord.Forbidden:
+                    print(f"[人数表示更新エラー] 権限不足: guild={guild.id} channel={channel.id}")
+                except discord.HTTPException as e:
+                    print(f"[人数表示更新エラー] guild={guild.id} channel={channel.id}: {e}")
+
+    @tasks.loop(minutes=1)
+    async def update_member_stats_task(self):
+        """全サーバーの人数表示ボイスチャンネルを1分ごと更新する。"""
+        for guild in self.guilds:
+            await self._update_member_stats(guild)
+
     @tasks.loop(minutes=1)
     async def check_unlock_task(self):
         """開演時刻を過ぎたロック中フォーラム投稿を自動解除する。"""
@@ -552,6 +600,68 @@ async def admin_panel(interaction: discord.Interaction):
 
     await interaction.channel.send(embed=embed, view=MasterAdminPanelView())
     await interaction.followup.send("管理者向け統合設定パネルを設置しました。", ephemeral=True)
+
+
+@bot.tree.command(name="stats", description="人数表示用ボイスチャンネルを作成します")
+@app_commands.default_permissions(administrator=True)
+async def member_stats_channels(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.channel is None:
+        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    existing_ids = get_member_stats_channel_ids(interaction.guild.id)
+    channels = []
+    for channel_id in existing_ids:
+        channel = interaction.guild.get_channel(channel_id) if channel_id else None
+        channels.append(channel if isinstance(channel, discord.VoiceChannel) else None)
+
+    names = (
+        "メンバー数: 計算中",
+        "運営チーム: 計算中",
+        "認証済み: 計算中",
+    )
+    category = interaction.channel.category if isinstance(interaction.channel, discord.TextChannel) else None
+    created = []
+    for index, (channel, name) in enumerate(zip(channels, names)):
+        if channel is None:
+            try:
+                channel = await interaction.guild.create_voice_channel(
+                    name=name,
+                    category=category,
+                    user_limit=0,
+                    reason="人数表示用ボイスチャンネルの作成"
+                )
+            except discord.Forbidden:
+                await interaction.followup.send(
+                    "チャンネル作成権限がありません。Botに「チャンネルの管理」権限を確認してください。",
+                    ephemeral=True
+                )
+                return
+            except Exception as error:
+                await interaction.followup.send(
+                    f"人数表示チャンネル作成中にエラーが発生しました：{error}",
+                    ephemeral=True
+                )
+                return
+        created.append(channel)
+
+    set_member_stats_channel_ids(
+        interaction.guild.id,
+        created[0].id,
+        created[1].id,
+        created[2].id
+    )
+    await bot._update_member_stats(interaction.guild)
+    await interaction.followup.send(
+        "人数表示用ボイスチャンネルを作成しました。\n"
+        "・合計メンバー数（BOT除外）\n"
+        "・運営チームロール人数\n"
+        "・認証ロール人数\n"
+        "人数制限は設定していません。更新間隔は1分です。",
+        ephemeral=True
+    )
 
 
 @bot.tree.command(name="firstverify", description="第一認証を開始するパネルを設置します")
