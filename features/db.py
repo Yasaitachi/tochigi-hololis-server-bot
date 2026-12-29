@@ -1,0 +1,445 @@
+import os
+import sqlite3
+from zoneinfo import ZoneInfo
+
+# ==========================================
+# パス・タイムゾーン定義
+# ==========================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+JST = ZoneInfo("Asia/Tokyo")
+DB_FILE = os.path.join(BASE_DIR, "live_forums.db")
+
+REGION_AREAS = [
+    "那須エリア",
+    "日光エリア",
+    "県央エリア",
+    "県東エリア",
+    "県南エリア",
+]
+
+
+# ==========================================
+# データベース初期化・マイグレーション
+# ==========================================
+def init_db():
+    """SQLiteデータベースおよび必要なテーブル・カラムを初期化する。"""
+    try:
+        conn = sqlite3.connect(DB_FILE, timeout=10)
+        conn.execute("PRAGMA busy_timeout = 10000")
+        conn.execute("PRAGMA journal_mode = WAL")
+        c = conn.cursor()
+
+        # ライブ感想投稿管理
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS posts (
+                thread_id INTEGER PRIMARY KEY,
+                forum_channel_id INTEGER,
+                live_name TEXT,
+                open_time TEXT,
+                is_unlocked INTEGER DEFAULT 0
+            )
+        """)
+
+        # サーバー設定
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS guild_settings (
+                guild_id INTEGER PRIMARY KEY,
+                forum_channel_id INTEGER,
+                support_category_id INTEGER,
+                support_role_id INTEGER,
+                ticket_counter INTEGER DEFAULT 0,
+                verify_role_id INTEGER,
+                welcome_channel_id INTEGER,
+                mod_log_channel_id INTEGER
+            )
+        """)
+
+        c.execute("PRAGMA table_info(guild_settings)")
+        columns = [col[1] for col in c.fetchall()]
+        migrations = {
+            "forum_channel_id": "INTEGER",
+            "support_category_id": "INTEGER",
+            "support_role_id": "INTEGER",
+            "ticket_counter": "INTEGER DEFAULT 0",
+            "verify_role_id": "INTEGER",
+            "welcome_channel_id": "INTEGER",
+            "mod_log_channel_id": "INTEGER",
+        }
+        for col_name, col_type in migrations.items():
+            if col_name not in columns:
+                c.execute(f"ALTER TABLE guild_settings ADD COLUMN {col_name} {col_type}")
+
+        # 地域ロール設定管理（エリア名 -> ロールID）
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS region_roles (
+                guild_id INTEGER,
+                region_name TEXT,
+                role_id INTEGER,
+                PRIMARY KEY (guild_id, region_name)
+            )
+        """)
+
+        # お問い合わせチケット管理
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS support_tickets (
+                channel_id INTEGER PRIMARY KEY,
+                guild_id INTEGER,
+                ticket_number INTEGER,
+                creator_id INTEGER,
+                subject TEXT,
+                detail TEXT,
+                status TEXT DEFAULT 'open',
+                created_at TEXT
+            )
+        """)
+
+        conn.commit()
+        conn.close()
+    except sqlite3.Error as e:
+        print(f"[DB初期化エラー] {e}")
+        raise
+
+
+def ensure_guild_row(guild_id: int):
+    """指定サーバーの設定行が存在しない場合に作成する。"""
+    conn = sqlite3.connect(DB_FILE, timeout=10)
+    conn.execute("PRAGMA busy_timeout = 10000")
+    c = conn.cursor()
+    c.execute("INSERT OR IGNORE INTO guild_settings (guild_id) VALUES (?)", (guild_id,))
+    conn.commit()
+    conn.close()
+
+
+# ==========================================
+# ライブ感想フォーラム設定・投稿管理
+# ==========================================
+def get_target_forum_id(guild_id: int) -> int | None:
+    """ライブ感想投稿を作成するフォーラムチャンネルIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT forum_channel_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_target_forum_id(guild_id: int, forum_channel_id: int | None):
+    """ライブ感想投稿を作成するフォーラムチャンネルIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET forum_channel_id = ? WHERE guild_id = ?",
+        (forum_channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def save_live_post(
+    thread_id: int,
+    forum_channel_id: int,
+    live_name: str,
+    open_time_iso: str,
+    is_unlocked: int
+):
+    """ライブ感想投稿レコードを保存または更新する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        INSERT OR REPLACE INTO posts (thread_id, forum_channel_id, live_name, open_time, is_unlocked)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (thread_id, forum_channel_id, live_name, open_time_iso, is_unlocked)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_locked_posts():
+    """未解除（ロック中）のライブ感想投稿一覧を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT thread_id, forum_channel_id, live_name, open_time FROM posts WHERE is_unlocked = 0"
+    )
+    rows = c.fetchall()
+    conn.close()
+    return rows
+
+
+def mark_post_unlocked(thread_id: int):
+    """指定スレッドのライブ感想投稿を解除済みに更新する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("UPDATE posts SET is_unlocked = 1 WHERE thread_id = ?", (thread_id,))
+    conn.commit()
+    conn.close()
+
+
+def get_managed_posts(forum_channel_id: int | None = None, limit: int = 25):
+    """Botが管理しているライブ感想投稿の一覧を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    if forum_channel_id:
+        c.execute(
+            """
+            SELECT thread_id, forum_channel_id, live_name, open_time, is_unlocked
+            FROM posts
+            WHERE forum_channel_id = ?
+            ORDER BY thread_id DESC
+            LIMIT ?
+            """,
+            (forum_channel_id, limit)
+        )
+    else:
+        c.execute(
+            """
+            SELECT thread_id, forum_channel_id, live_name, open_time, is_unlocked
+            FROM posts
+            ORDER BY thread_id DESC
+            LIMIT ?
+            """,
+            (limit,)
+        )
+    rows = c.fetchall()
+    conn.close()
+    return rows
+
+
+def delete_post_record(thread_id: int):
+    """DBから指定スレッドのライブ投稿レコードを削除する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("DELETE FROM posts WHERE thread_id = ?", (thread_id,))
+    conn.commit()
+    conn.close()
+
+
+# ==========================================
+# お問い合わせチケット設定・採番・履歴管理
+# ==========================================
+def get_support_settings(guild_id: int) -> tuple[int | None, int | None]:
+    """お問い合わせカテゴリIDと運営チームロールIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT support_category_id, support_role_id FROM guild_settings WHERE guild_id = ?",
+        (guild_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    if not row:
+        return None, None
+    return row[0], row[1]
+
+
+def set_support_category_id(guild_id: int, category_id: int | None):
+    """お問い合わせカテゴリIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET support_category_id = ? WHERE guild_id = ?",
+        (category_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def set_support_role_id(guild_id: int, role_id: int | None):
+    """運営チームロールIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET support_role_id = ? WHERE guild_id = ?",
+        (role_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def allocate_next_ticket_number(guild_id: int) -> int:
+    """0000 から始まる昇順のチケット番号を払い出し、カウンタをインクリメントする。
+    チケットを削除・クローズしても欠番を埋めたり番号を戻したりせず、常に単調増加させる。
+    """
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT ticket_counter FROM guild_settings WHERE guild_id = ?", (guild_id,))
+        row = c.fetchone()
+        raw_current = row[0] if (row and row[0] is not None) else 0
+        current = raw_current if isinstance(raw_current, int) and raw_current >= 0 else 0
+
+        next_number = current
+        updated_counter = next_number + 1
+        c.execute(
+            "UPDATE guild_settings SET ticket_counter = ? WHERE guild_id = ?",
+            (updated_counter, guild_id)
+        )
+        conn.commit()
+        return next_number
+    except Exception as e:
+        conn.rollback()
+        print(f"[チケット番号採番エラー] guild_id={guild_id}: {e}")
+        raise
+    finally:
+        conn.close()
+
+
+def create_support_ticket_record(
+    channel_id: int,
+    guild_id: int,
+    ticket_number: int,
+    creator_id: int,
+    subject: str,
+    detail: str,
+    created_at: str
+):
+    """新規お問い合わせチケットレコードをDBに保存する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        INSERT INTO support_tickets (
+            channel_id, guild_id, ticket_number, creator_id, subject, detail, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+        """,
+        (channel_id, guild_id, ticket_number, creator_id, subject, detail, created_at)
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_ticket_closed(channel_id: int):
+    """指定チケットチャンネルのステータスを closed に更新する。"""
+    try:
+        conn = sqlite3.connect(DB_FILE)
+        c = conn.cursor()
+        c.execute("UPDATE support_tickets SET status = 'closed' WHERE channel_id = ?", (channel_id,))
+        conn.commit()
+        conn.close()
+    except sqlite3.Error as e:
+        print(f"[チケットDB更新エラー] channel_id={channel_id}: {e}")
+
+
+def get_support_ticket_creator_id(channel_id: int) -> int | None:
+    """チケットチャンネルの作成者IDを取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT creator_id FROM support_tickets WHERE channel_id = ?", (channel_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+# ==========================================
+# ウェルカム・認証・モデレーションログ・地域ロール設定
+# ==========================================
+def get_verify_role_id(guild_id: int) -> int | None:
+    """認証ロールIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT verify_role_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_verify_role_id(guild_id: int, role_id: int | None):
+    """認証ロールIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET verify_role_id = ? WHERE guild_id = ?",
+        (role_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_welcome_channel_id(guild_id: int) -> int | None:
+    """ウェルカムメッセージ送信先のチャンネルIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT welcome_channel_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_welcome_channel_id(guild_id: int, channel_id: int | None):
+    """ウェルカムメッセージ送信先のチャンネルIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET welcome_channel_id = ? WHERE guild_id = ?",
+        (channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_mod_log_channel_id(guild_id: int) -> int | None:
+    """タイムアウト・キック・BANログの送信先チャンネルIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT mod_log_channel_id FROM guild_settings WHERE guild_id = ?", (guild_id,))
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_mod_log_channel_id(guild_id: int, channel_id: int | None):
+    """タイムアウト・キック・BANログの送信先チャンネルIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET mod_log_channel_id = ? WHERE guild_id = ?",
+        (channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_region_role_map(guild_id: int) -> dict[str, int]:
+    """サーバーに保存されている地域名とロールIDの対応辞書を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT region_name, role_id FROM region_roles WHERE guild_id = ?", (guild_id,))
+    rows = c.fetchall()
+    conn.close()
+    return {region: role_id for region, role_id in rows if role_id}
+
+
+def set_region_role_id(guild_id: int, region_name: str, role_id: int | None):
+    """指定地域のロールIDをDBに保存または削除する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    if role_id is None:
+        c.execute(
+            "DELETE FROM region_roles WHERE guild_id = ? AND region_name = ?",
+            (guild_id, region_name)
+        )
+    else:
+        c.execute(
+            """
+            INSERT OR REPLACE INTO region_roles (guild_id, region_name, role_id)
+            VALUES (?, ?, ?)
+            """,
+            (guild_id, region_name, role_id)
+        )
+    conn.commit()
+    conn.close()
