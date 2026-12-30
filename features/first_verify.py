@@ -146,15 +146,13 @@ class FirstVerifyDecisionView(discord.ui.View):
     def _is_staff(self, interaction: discord.Interaction) -> bool:
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             return False
-        if interaction.user.guild_permissions.administrator:
-            return True
         _, _, staff_role_id = get_first_verify_settings(interaction.guild.id)
         return staff_role_id is not None and any(role.id == staff_role_id for role in interaction.user.roles)
 
     async def _decide(self, interaction: discord.Interaction, approved: bool):
         if not self._is_staff(interaction):
             await interaction.response.send_message(
-                "このボタンは管理者または第一認証確認ロールのみ操作できます。",
+                "このボタンは第一認証確認ロールを持つ運営チームのみ操作できます。",
                 ephemeral=True
             )
             return
