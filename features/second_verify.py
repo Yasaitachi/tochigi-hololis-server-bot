@@ -240,7 +240,7 @@ class VerifyButtonView(discord.ui.View):
             ),
             color=discord.Color.orange()
         )
-        dm_embed.add_field(name="6桁コード", value=f"```{code}```", inline=False)
+        dm_embed.add_field(name="6桁コード", value=code, inline=False)
         dm_embed.add_field(
             name="有効期限",
             value=(
