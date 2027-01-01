@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-import asyncio
 import re
 import secrets
 import time
@@ -279,25 +278,10 @@ class VerifyButtonView(discord.ui.View):
                 content=f"{interaction.guild.name} の第二認証コード",
                 embed=dm_embed
             )
-            button.disabled = True
-            try:
-                await interaction.message.edit(view=self)
-            except (discord.Forbidden, discord.HTTPException, AttributeError):
-                pass
             await interaction.response.send_message(
                 "認証コードをDMで送信しました。DMを確認して「コードを入力」へ進んでください。",
                 ephemeral=True
             )
-
-            async def restore_issue_button():
-                await asyncio.sleep(60)
-                button.disabled = False
-                try:
-                    await interaction.message.edit(view=self)
-                except (discord.Forbidden, discord.HTTPException, AttributeError):
-                    pass
-
-            asyncio.create_task(restore_issue_button())
         except discord.Forbidden:
             revoke_second_verify_code(interaction.guild_id, interaction.user.id)
             await interaction.response.send_message(
