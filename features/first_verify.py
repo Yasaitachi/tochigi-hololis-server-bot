@@ -285,6 +285,30 @@ class FirstVerifyDecisionView(discord.ui.View):
             await interaction.channel.send(
                 f"{applicant.mention} 第一認証を認めませんでした。ロールは付与されません。"
             )
+            dm_embed = discord.Embed(
+                title="第一認証却下",
+                description=(
+                    f"{interaction.guild.name} で第一認証が認められませんでした。\n"
+                    "必要な場合は運営チームへお問い合わせください。\n"
+                    "ロールは付与されません。"
+                ),
+                color=discord.Color.red()
+            )
+            dm_sent = True
+            try:
+                await applicant.send(
+                    content=f"{applicant.mention}",
+                    embed=dm_embed
+                )
+            except discord.Forbidden:
+                dm_sent = False
+            except discord.HTTPException:
+                dm_sent = False
+
+            if not dm_sent:
+                await interaction.channel.send(
+                    f"{applicant.mention} DMへ却下通知を送信できませんでした。"
+                )
             status = "rejected"
 
         mark_first_verify_channel_closed(interaction.channel.id)
