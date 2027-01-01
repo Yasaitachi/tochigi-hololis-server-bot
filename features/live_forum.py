@@ -13,9 +13,6 @@ from features.db import (
     get_mod_log_channel_id,
 )
 from features.mod_log import ModLogChannelSelectView
-from features.simultaneous_watch import CreateSimultaneousWatchModal
-
-
 class ForumSelect(discord.ui.Select):
     """ライブ感想投稿の作成先フォーラムチャンネルを選ぶセレクトメニュー。"""
 
@@ -323,25 +320,6 @@ class AdminPanelView(discord.ui.View):
             view=view,
             ephemeral=True
         )
-
-    @discord.ui.button(
-        label="同時視聴を予約",
-        style=discord.ButtonStyle.primary,
-        custom_id="create_simultaneous_watch_btn",
-        row=1
-    )
-    async def create_simultaneous_watch_button(
-        self,
-        interaction: discord.Interaction,
-        button: discord.ui.Button
-    ):
-        if not interaction.user.guild_permissions.administrator:
-            await interaction.response.send_message(
-                "このボタンは管理者のみ操作できます。",
-                ephemeral=True
-            )
-            return
-        await interaction.response.send_modal(CreateSimultaneousWatchModal())
 
     @discord.ui.button(
         label="投稿を削除",

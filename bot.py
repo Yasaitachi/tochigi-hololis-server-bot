@@ -44,7 +44,10 @@ from features.live_forum import (
     AdminPanelView,
     process_scheduled_unlocks,
 )
-from features.simultaneous_watch import process_simultaneous_watch_updates
+from features.simultaneous_watch import (
+    SimultaneousWatchPanelView,
+    process_simultaneous_watch_updates,
+)
 from features.support import (
     can_configure_support,
     SupportSettingsView,
@@ -414,6 +417,7 @@ class LiveBot(commands.Bot):
         self.add_view(RegionRolePanelView())
         self.add_view(FirstVerifyStartView())
         self.add_view(FirstVerifyDecisionView())
+        self.add_view(SimultaneousWatchPanelView())
         self.check_unlock_task.start()
         self.check_simultaneous_watch_task.start()
         self.close_expired_first_verify_task.start()
@@ -1008,6 +1012,23 @@ async def live_panel(interaction: discord.Interaction):
     )
     await interaction.channel.send(embed=embed, view=AdminPanelView())
     await interaction.followup.send("ライブ感想投稿管理パネルを設置しました。", ephemeral=True)
+
+
+@bot.tree.command(name="watch", description="同時視聴予約の管理パネルを設置します")
+@app_commands.default_permissions(administrator=True)
+async def watch_panel(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.channel is None:
+        await interaction.response.send_message("サーバー内のチャンネルで実行してください。", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+
+    embed = discord.Embed(
+        title="同時視聴予約 管理パネル",
+        description="同時視聴の予約と、連携チャンネル・専用VCの自動準備を行えます。",
+        color=discord.Color.blurple()
+    )
+    await interaction.channel.send(embed=embed, view=SimultaneousWatchPanelView())
+    await interaction.followup.send("同時視聴予約管理パネルを設置しました。", ephemeral=True)
 
 
 @bot.tree.command(name="support", description="お問い合わせパネルを設置します")

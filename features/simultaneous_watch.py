@@ -159,6 +159,38 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
             )
 
 
+class SimultaneousWatchPanelView(discord.ui.View):
+    """同時視聴予約用の管理パネル。"""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="同時視聴を予約",
+        style=discord.ButtonStyle.primary,
+        custom_id="create_simultaneous_watch_btn",
+        row=0
+    )
+    async def create_simultaneous_watch_button(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button
+    ):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message(
+                "サーバー内でのみ利用できます。",
+                ephemeral=True
+            )
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "このボタンは管理者のみ操作できます。",
+                ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(CreateSimultaneousWatchModal())
+
+
 async def process_simultaneous_watch_updates(client: discord.Client):
     """同時視聴のカテゴリ名変更とチャット解禁を自動処理する。"""
     now = datetime.datetime.now(JST)
