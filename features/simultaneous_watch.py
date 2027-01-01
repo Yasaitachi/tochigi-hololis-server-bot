@@ -8,6 +8,8 @@ from features.db import (
     get_simultaneous_watch_events,
     mark_simultaneous_watch_renamed,
     mark_simultaneous_watch_chat_unlocked,
+    get_simultaneous_watch_category_id,
+    set_simultaneous_watch_category_id,
 )
 
 
@@ -59,6 +61,20 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
             )
             return
 
+        category_id = get_simultaneous_watch_category_id(interaction.guild.id)
+        category = (
+            interaction.guild.get_channel(category_id)
+            if category_id is not None
+            else None
+        )
+        if not isinstance(category, discord.CategoryChannel):
+            await interaction.response.send_message(
+                "同時視聴の基準カテゴリが未設定です。\n"
+                "`/watch` パネルの「作成先カテゴリを設定」からカテゴリを選択してください。",
+                ephemeral=True
+            )
+            return
+
         await interaction.response.defer(ephemeral=True)
 
         try:
@@ -75,10 +91,6 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
                     manage_permissions=True
                 )
             }
-            category = await interaction.guild.create_category(
-                name="【同時視聴】",
-                reason=f"{interaction.user.name} が同時視聴を予約"
-            )
             text_channel = await interaction.guild.create_text_channel(
                 name="連携チャンネル",
                 category=category,
@@ -96,7 +108,12 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
             renamed = now >= start_dt - datetime.timedelta(days=1)
             chat_unlocked = now >= start_dt - datetime.timedelta(hours=1)
 
-            if renamed:
+            if not renamed:
+                await category.edit(
+                    name="【同時視聴】",
+                    reason="同時視聴予約の初期カテゴリ名設定"
+                )
+            else:
                 await category.edit(
                     name=f"【同時視聴】 {self.event_name.value.strip()}"[:100],
                     reason="開始予定1日前のカテゴリ名変更"
@@ -159,11 +176,106 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
             )
 
 
+class SimultaneousWatchCategorySelect(discord.ui.Select):
+    """同時視聴で連携チャンネル・VCを作成する基準カテゴリを選択する。"""
+
+    def __init__(self, guild: discord.Guild, current_category_id: int | None):
+        options = [
+            discord.SelectOption(
+                label=category.name[:100],
+                value=str(category.id),
+                default=(category.id == current_category_id)
+            )
+            for category in guild.categories[:25]
+        ]
+        if not options:
+            options.append(
+                discord.SelectOption(
+                    label="カテゴリがありません",
+                    value="none",
+                    default=True
+                )
+            )
+        super().__init__(
+            placeholder="同時視聴の作成先カテゴリを選択...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(options) == 1 and options[0].value == "none")
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.values[0] == "none":
+            await interaction.response.edit_message(
+                content="選択可能なカテゴリがありません。",
+                view=None
+            )
+            return
+        category_id = int(self.values[0])
+        category = interaction.guild.get_channel(category_id) if interaction.guild else None
+        set_simultaneous_watch_category_id(interaction.guild_id, category_id)
+        label = category.name if isinstance(category, discord.CategoryChannel) else f"ID:{category_id}"
+        await interaction.response.edit_message(
+            content=f"同時視聴の作成先カテゴリを **{label}** に設定しました。",
+            view=None
+        )
+
+
+class SimultaneousWatchCategorySelectView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, current_category_id: int | None):
+        super().__init__(timeout=180)
+        self.add_item(SimultaneousWatchCategorySelect(guild, current_category_id))
+
+
 class SimultaneousWatchPanelView(discord.ui.View):
     """同時視聴予約用の管理パネル。"""
 
     def __init__(self):
         super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="作成先カテゴリを設定",
+        style=discord.ButtonStyle.secondary,
+        custom_id="set_simultaneous_watch_category_btn",
+        row=0
+    )
+    async def set_category_button(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button
+    ):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message(
+                "サーバー内でのみ利用できます。",
+                ephemeral=True
+            )
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "このボタンは管理者のみ操作できます。",
+                ephemeral=True
+            )
+            return
+        current_category_id = get_simultaneous_watch_category_id(interaction.guild.id)
+        current_category = (
+            interaction.guild.get_channel(current_category_id)
+            if current_category_id is not None
+            else None
+        )
+        current_label = (
+            current_category.name
+            if isinstance(current_category, discord.CategoryChannel)
+            else "未設定"
+        )
+        await interaction.response.send_message(
+            f"現在の作成先カテゴリ：**{current_label}**\n"
+            "連携チャンネルと専用VCを作成するカテゴリを選択してください。",
+            view=SimultaneousWatchCategorySelectView(
+                interaction.guild,
+                current_category_id
+            ),
+            ephemeral=True
+        )
 
     @discord.ui.button(
         label="同時視聴を予約",

@@ -57,7 +57,8 @@ def init_db():
                 first_verify_staff_role_id INTEGER,
                 stats_total_channel_id INTEGER,
                 stats_staff_channel_id INTEGER,
-                stats_verify_channel_id INTEGER
+                stats_verify_channel_id INTEGER,
+                simultaneous_watch_category_id INTEGER
             )
         """)
 
@@ -78,6 +79,7 @@ def init_db():
             "stats_total_channel_id": "INTEGER",
             "stats_staff_channel_id": "INTEGER",
             "stats_verify_channel_id": "INTEGER",
+            "simultaneous_watch_category_id": "INTEGER",
         }
         for col_name, col_type in migrations.items():
             if col_name not in columns:
@@ -534,6 +536,33 @@ def set_verify_channel_id(guild_id: int, channel_id: int | None):
     c.execute(
         "UPDATE guild_settings SET verify_channel_id = ? WHERE guild_id = ?",
         (channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_simultaneous_watch_category_id(guild_id: int) -> int | None:
+    """同時視聴に使用する既存カテゴリIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT simultaneous_watch_category_id FROM guild_settings WHERE guild_id = ?",
+        (guild_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_simultaneous_watch_category_id(guild_id: int, category_id: int | None):
+    """同時視聴に使用する既存カテゴリIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET simultaneous_watch_category_id = ? WHERE guild_id = ?",
+        (category_id, guild_id)
     )
     conn.commit()
     conn.close()
