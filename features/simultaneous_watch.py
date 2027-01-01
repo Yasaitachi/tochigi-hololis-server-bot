@@ -339,7 +339,7 @@ class SimultaneousWatchArchiveSelect(discord.ui.Select):
         ]
         options = []
         for event in events[:25]:
-            guild_id, event_name, _stream_url, _start_time, category_id, text_channel_id, _voice_channel_id, _renamed, _chat_unlocked = event
+            guild_id, event_name, _stream_url, _start_time, category_id, text_channel_id, _voice_channel_id, _renamed, _chat_unlocked, _scheduled_event_id = event
             text_channel = guild.get_channel(text_channel_id)
             label = event_name[:100]
             channel_label = f" | {text_channel.name}" if isinstance(text_channel, discord.TextChannel) else ""
@@ -546,10 +546,14 @@ class SimultaneousWatchCancelSelect(discord.ui.Select):
             return
 
         guild_id, event_name, _stream_url, _start_time, _category_id, text_channel_id, voice_channel_id, _renamed, _chat_unlocked, scheduled_event_id = event
+        await interaction.response.defer(ephemeral=True)
         try:
             if scheduled_event_id:
-                scheduled_event = await interaction.guild.fetch_scheduled_event(scheduled_event_id)
-                await scheduled_event.delete(reason=f"{interaction.user.name} が同時視聴をキャンセル")
+                try:
+                    scheduled_event = await interaction.guild.fetch_scheduled_event(scheduled_event_id)
+                    await scheduled_event.delete(reason=f"{interaction.user.name} が同時視聴をキャンセル")
+                except (discord.NotFound, discord.HTTPException):
+                    pass
 
             text_channel = interaction.guild.get_channel(text_channel_id)
             if isinstance(text_channel, discord.TextChannel):
@@ -569,19 +573,19 @@ class SimultaneousWatchCancelSelect(discord.ui.Select):
                     await original_category.delete(reason=f"{interaction.user.name} が同時視聴をキャンセル")
 
             mark_simultaneous_watch_cancelled(category_id)
-            await interaction.response.edit_message(
+            await interaction.followup.send(
                 content=f"**{event_name}** の同時視聴予約をキャンセルしました。",
-                view=None
+                ephemeral=True
             )
         except discord.Forbidden:
-            await interaction.response.edit_message(
+            await interaction.followup.send(
                 content="キャンセル権限がありません。Botに「チャンネルの管理」と「イベントの管理」権限を確認してください。",
-                view=None
+                ephemeral=True
             )
         except (discord.HTTPException, discord.NotFound) as error:
-            await interaction.response.edit_message(
+            await interaction.followup.send(
                 content=f"キャンセル処理中にエラーが発生しました：{error}",
-                view=None
+                ephemeral=True
             )
 
 
@@ -784,6 +788,7 @@ async def process_simultaneous_watch_updates(client: discord.Client):
             _voice_channel_id,
             renamed,
             chat_unlocked,
+            _scheduled_event_id,
         ) = event
 
         try:
