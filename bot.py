@@ -22,6 +22,10 @@ from features.db import (
     get_first_verify_settings,
     get_member_stats_channel_ids,
     set_member_stats_channel_ids,
+    get_first_verify_channel_user_id,
+    get_first_verify_answer,
+    set_first_verify_answer,
+    get_first_verify_question,
 )
 from features.welcome_verify import (
     build_rule_embeds,
@@ -57,7 +61,6 @@ from features.mod_log import (
 from features.first_verify import (
     FirstVerifyStartView,
     FirstVerifyDecisionView,
-    FirstVerifyAnswerView,
     FirstVerifySettingsView,
 )
 
@@ -406,7 +409,6 @@ class LiveBot(commands.Bot):
         self.add_view(MasterAdminPanelView())
         self.add_view(RegionRolePanelView())
         self.add_view(FirstVerifyStartView())
-        self.add_view(FirstVerifyAnswerView())
         self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
         self.update_member_stats_task.start()
@@ -531,6 +533,43 @@ class LiveBot(commands.Bot):
                 except Exception as error:
                     print(f"[BOT更新ログ送信エラー] guild={guild.id}: {error}")
         print(f"ログイン完了: {self.user} (ID: {self.user.id})")
+
+    async def on_message(self, message: discord.Message):
+        """第一認証専用チャンネルへの通常メッセージを回答として保存する。"""
+        if message.author.bot or message.guild is None:
+            return
+
+        applicant_id = get_first_verify_channel_user_id(message.channel.id)
+        if applicant_id != message.author.id:
+            return
+        if get_first_verify_answer(message.channel.id):
+            await message.reply(
+                "回答はすでに送信済みです。運営チームの判定をお待ちください。",
+                mention_author=True
+            )
+            return
+
+        answer_text = message.content.strip()
+        if not answer_text:
+            await message.reply(
+                "テキストで回答してください。",
+                mention_author=True
+            )
+            return
+
+        set_first_verify_answer(message.channel.id, answer_text)
+        question = get_first_verify_question(message.channel.id) or "質問ファイルを確認できませんでした"
+        await message.channel.send(
+            embed=discord.Embed(
+                title="第一認証回答",
+                description=(
+                    f"{message.author.mention} の回答：**{answer_text}**\n"
+                    f"質問：{question}\n"
+                    "運営チームが内容を確認してください。"
+                ),
+                color=discord.Color.orange()
+            )
+        )
 
     async def on_resumed(self):
         """再接続時はコマンド同期を繰り返さずレート制限を回避する。"""

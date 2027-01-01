@@ -184,91 +184,6 @@ class FirstVerifySettingsView(discord.ui.View):
         self.add_item(FirstVerifyStaffRoleSelect(guild, staff_role_id))
 
 
-class FirstVerifyAnswerModal(discord.ui.Modal, title="第一認証の回答"):
-    answer = discord.ui.TextInput(
-        label="ランダム質問への回答",
-        placeholder="回答を入力してください",
-        required=True,
-        max_length=100
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        if interaction.guild is None or interaction.channel is None:
-            await interaction.response.send_message("サーバー内でのみ回答できます。", ephemeral=True)
-            return
-
-        applicant_id = get_first_verify_channel_user_id(interaction.channel.id)
-        if applicant_id != interaction.user.id:
-            await interaction.response.send_message(
-                "このチャンネルの認証対象本人だけが回答できます。",
-                ephemeral=True
-            )
-            return
-
-        existing_answer = get_first_verify_answer(interaction.channel.id)
-        if existing_answer:
-            await interaction.response.send_message(
-                "回答はすでに送信済みです。運営チームの判定をお待ちください。",
-                ephemeral=True
-            )
-            return
-
-        answer_text = str(self.answer.value).strip()
-        set_first_verify_answer(interaction.channel.id, answer_text)
-
-        question_key = get_first_verify_question(interaction.channel.id)
-        question = question_key or "質問ファイルを確認できませんでした"
-
-        await interaction.response.send_message(
-            "回答を運営チームへ送信しました。審査をお待ちください。",
-            ephemeral=True
-        )
-        await interaction.channel.send(
-            embed=discord.Embed(
-                title="第一認証回答",
-                description=(
-                    f"{interaction.user.mention} の回答：**{answer_text}**\n"
-                    f"質問：{question}\n"
-                    "運営チームが内容を確認してください。"
-                ),
-                color=discord.Color.orange()
-            )
-        )
-
-
-class FirstVerifyAnswerView(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    @discord.ui.button(
-        label="ランダム質問に回答する",
-        style=discord.ButtonStyle.primary,
-        custom_id="first_verify_answer_btn",
-        row=0
-    )
-    async def answer_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.channel is None:
-            await interaction.response.send_message("チャンネル内でのみ回答できます。", ephemeral=True)
-            return
-
-        applicant_id = get_first_verify_channel_user_id(interaction.channel.id)
-        if applicant_id != interaction.user.id:
-            await interaction.response.send_message(
-                "このボタンは認証対象本人のみ使用できます。",
-                ephemeral=True
-            )
-            return
-
-        if get_first_verify_answer(interaction.channel.id):
-            await interaction.response.send_message(
-                "回答はすでに送信済みです。運営チームの判定をお待ちください。",
-                ephemeral=True
-            )
-            return
-
-        await interaction.response.send_modal(FirstVerifyAnswerModal())
-
-
 class FirstVerifyDecisionView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -521,7 +436,7 @@ class FirstVerifyStartView(discord.ui.View):
             embed = discord.Embed(
                 title="第一認証",
                 description=(
-                    "ランダムに選ばれた問題に回答してください。\n"
+                    "ランダムに選ばれた問題に、このチャンネルへ回答を入力してください。\n"
                     "回答後、運営チームが確認して承認・却下を行います。\n"
                     "個人情報や外部サイトへの送信は不要です。"
                 ),
@@ -535,8 +450,7 @@ class FirstVerifyStartView(discord.ui.View):
             )
             await channel.send(
                 content=f"{interaction.user.mention} {staff_role.mention}",
-                embed=embed,
-                view=FirstVerifyAnswerView()
+                embed=embed
             )
             await channel.send(
                 "運営チーム用判定:",

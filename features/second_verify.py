@@ -248,6 +248,14 @@ class VerifyButtonView(discord.ui.View):
             ),
             inline=False
         )
+        verify_channel_url = (
+            f"https://discord.com/channels/{interaction.guild_id}/{interaction.channel_id}"
+        )
+        dm_embed.add_field(
+            name="第二認証チャンネル",
+            value=f"[サーバーの第二認証チャンネルへ移動]({verify_channel_url})",
+            inline=False
+        )
 
         try:
             await interaction.user.send(
