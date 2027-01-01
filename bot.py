@@ -52,6 +52,7 @@ from features.mod_log import (
 from features.first_verify import (
     FirstVerifyStartView,
     FirstVerifyDecisionView,
+    FirstVerifyAnswerView,
     FirstVerifySettingsView,
 )
 
@@ -380,6 +381,7 @@ class LiveBot(commands.Bot):
         self.add_view(MasterAdminPanelView())
         self.add_view(RegionRolePanelView())
         self.add_view(FirstVerifyStartView())
+        self.add_view(FirstVerifyAnswerView())
         self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
         self.update_member_stats_task.start()
@@ -774,7 +776,7 @@ async def first_verify_panel(interaction: discord.Interaction):
         title="第一認証",
         description=(
             "下のボタンを押すと、あなたと運営チーム専用の認証チャンネルが作成されます。\n"
-            "作成されたチャンネルに記載された方法で認証をしてください。"
+            "作成されたチャンネルでランダムな質問1問に回答し、運営の審査を受けてください。"
         ),
         color=discord.Color.orange()
     )

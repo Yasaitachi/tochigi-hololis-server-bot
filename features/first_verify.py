@@ -1,6 +1,8 @@
 import asyncio
 import datetime
 import re
+import random
+import unicodedata
 
 import discord
 
@@ -15,7 +17,49 @@ from features.db import (
     mark_first_verify_channel_closed,
     get_first_verify_channel_user_id,
     get_verify_channel_id,
+    set_first_verify_question,
+    get_first_verify_question,
+    set_first_verify_answer,
+    get_first_verify_answer,
 )
+
+
+FIRST_VERIFY_QUESTIONS = {
+    "tochigi_capital": {
+        "question": "栃木県の県庁所在地はどこですか？",
+        "answers": ("宇都宮市", "宇都宮", "うつのみや"),
+    },
+    "hokkaido_capital": {
+        "question": "北海道の道庁所在地はどこですか？",
+        "answers": ("札幌市", "札幌", "さっぽろ"),
+    },
+    "japan_capital": {
+        "question": "日本の首都はどこですか？",
+        "answers": ("東京", "東京都", "とうきょう"),
+    },
+    "addition_12": {
+        "question": "7 + 5 の答えを数字で入力してください。",
+        "answers": ("12", "１２"),
+    },
+    "addition_15": {
+        "question": "8 + 7 の答えを数字で入力してください。",
+        "answers": ("15", "１５"),
+    },
+    "addition_20": {
+        "question": "14 + 6 の答えを数字で入力してください。",
+        "answers": ("20", "２０"),
+    },
+    "multiply_24": {
+        "question": "6 × 4 の答えを数字で入力してください。",
+        "answers": ("24", "２４"),
+    },
+}
+
+
+def normalize_answer(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).strip().lower()
+    normalized = normalized.replace(" ", "").replace("　", "")
+    return normalized
 
 
 class FirstVerifyCategorySelect(discord.ui.Select):
@@ -139,6 +183,97 @@ class FirstVerifySettingsView(discord.ui.View):
         self.add_item(FirstVerifyStaffRoleSelect(guild, staff_role_id))
 
 
+class FirstVerifyAnswerModal(discord.ui.Modal, title="第一認証の回答"):
+    answer = discord.ui.TextInput(
+        label="ランダム質問への回答",
+        placeholder="回答を入力してください",
+        required=True,
+        max_length=100
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.guild is None or interaction.channel is None:
+            await interaction.response.send_message("サーバー内でのみ回答できます。", ephemeral=True)
+            return
+
+        applicant_id = get_first_verify_channel_user_id(interaction.channel.id)
+        if applicant_id != interaction.user.id:
+            await interaction.response.send_message(
+                "このチャンネルの認証対象本人だけが回答できます。",
+                ephemeral=True
+            )
+            return
+
+        existing_answer = get_first_verify_answer(interaction.channel.id)
+        if existing_answer:
+            await interaction.response.send_message(
+                "回答はすでに送信済みです。運営チームの判定をお待ちください。",
+                ephemeral=True
+            )
+            return
+
+        answer_text = str(self.answer.value).strip()
+        set_first_verify_answer(interaction.channel.id, answer_text)
+
+        question_key = get_first_verify_question(interaction.channel.id)
+        question = FIRST_VERIFY_QUESTIONS.get(question_key)
+        is_correct = False
+        if question:
+            normalized_answer = normalize_answer(answer_text)
+            is_correct = any(
+                normalize_answer(correct) == normalized_answer
+                for correct in question["answers"]
+            )
+
+        await interaction.response.send_message(
+            "回答を運営チームへ送信しました。審査をお待ちください。",
+            ephemeral=True
+        )
+        await interaction.channel.send(
+            embed=discord.Embed(
+                title="第一認証回答",
+                description=(
+                    f"{interaction.user.mention} の回答：**{answer_text}**\n"
+                    f"自動判定：{'正解' if is_correct else '要確認'}"
+                ),
+                color=discord.Color.green() if is_correct else discord.Color.orange()
+            )
+        )
+
+
+class FirstVerifyAnswerView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="ランダム質問に回答する",
+        style=discord.ButtonStyle.primary,
+        custom_id="first_verify_answer_btn",
+        row=0
+    )
+    async def answer_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.channel is None:
+            await interaction.response.send_message("チャンネル内でのみ回答できます。", ephemeral=True)
+            return
+
+        applicant_id = get_first_verify_channel_user_id(interaction.channel.id)
+        if applicant_id != interaction.user.id:
+            await interaction.response.send_message(
+                "このボタンは認証対象本人のみ使用できます。",
+                ephemeral=True
+            )
+            return
+
+        if get_first_verify_answer(interaction.channel.id):
+            await interaction.response.send_message(
+                "回答はすでに送信済みです。運営チームの判定をお待ちください。",
+                ephemeral=True
+            )
+            return
+
+        await interaction.response.send_modal(FirstVerifyAnswerModal())
+
+
 class FirstVerifyDecisionView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -153,6 +288,13 @@ class FirstVerifyDecisionView(discord.ui.View):
         if not self._is_staff(interaction):
             await interaction.response.send_message(
                 "このボタンは第一認証確認ロールを持つ運営チームのみ操作できます。",
+                ephemeral=True
+            )
+            return
+
+        if approved and not get_first_verify_answer(interaction.channel.id if interaction.channel else 0):
+            await interaction.response.send_message(
+                "認証対象者の回答がまだありません。",
                 ephemeral=True
             )
             return
@@ -365,16 +507,20 @@ class FirstVerifyStartView(discord.ui.View):
                 interaction.user.id,
                 now_str
             )
+            question_key = random.choice(list(FIRST_VERIFY_QUESTIONS.keys()))
+            set_first_verify_question(channel.id, question_key)
+            question = FIRST_VERIFY_QUESTIONS[question_key]["question"]
 
             embed = discord.Embed(
                 title="第一認証",
                 description=(
-                    "出身県を確認するため、次のページを確認してください。\n"
-                    "https://nkworks-games.com/shusshin-ken/\n\n"
-                    "確認後、このチャンネルにスクリーンショットを送付してください。"
+                    "ランダムに選ばれた問題に回答してください。\n"
+                    "回答後、運営チームが確認して承認・却下を行います。\n"
+                    "個人情報や外部サイトへの送信は不要です。"
                 ),
                 color=discord.Color.orange()
             )
+            embed.add_field(name="ランダム質問", value=question, inline=False)
             embed.add_field(
                 name="審査対象",
                 value=f"{interaction.user.mention} (`{interaction.user.id}`)",
@@ -383,6 +529,10 @@ class FirstVerifyStartView(discord.ui.View):
             await channel.send(
                 content=f"{interaction.user.mention} {staff_role.mention}",
                 embed=embed,
+                view=FirstVerifyAnswerView()
+            )
+            await channel.send(
+                "運営チーム用判定:",
                 view=FirstVerifyDecisionView()
             )
             await interaction.followup.send(

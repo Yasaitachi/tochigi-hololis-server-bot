@@ -113,9 +113,17 @@ def init_db():
                 guild_id INTEGER,
                 user_id INTEGER,
                 status TEXT DEFAULT 'open',
-                created_at TEXT
+                created_at TEXT,
+                question_key TEXT,
+                answer_text TEXT
             )
         """)
+        c.execute("PRAGMA table_info(first_verify_channels)")
+        first_verify_columns = {col[1] for col in c.fetchall()}
+        if "question_key" not in first_verify_columns:
+            c.execute("ALTER TABLE first_verify_channels ADD COLUMN question_key TEXT")
+        if "answer_text" not in first_verify_columns:
+            c.execute("ALTER TABLE first_verify_channels ADD COLUMN answer_text TEXT")
 
         conn.commit()
         conn.close()
@@ -519,6 +527,52 @@ def get_first_verify_channel_user_id(channel_id: int) -> int | None:
     c = conn.cursor()
     c.execute(
         "SELECT user_id FROM first_verify_channels WHERE channel_id = ?",
+        (channel_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_first_verify_question(channel_id: int, question_key: str):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE first_verify_channels SET question_key = ?, answer_text = NULL WHERE channel_id = ?",
+        (question_key, channel_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_first_verify_question(channel_id: int) -> str | None:
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT question_key FROM first_verify_channels WHERE channel_id = ?",
+        (channel_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_first_verify_answer(channel_id: int, answer_text: str):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE first_verify_channels SET answer_text = ? WHERE channel_id = ?",
+        (answer_text, channel_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_first_verify_answer(channel_id: int) -> str | None:
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT answer_text FROM first_verify_channels WHERE channel_id = ?",
         (channel_id,)
     )
     row = c.fetchone()
