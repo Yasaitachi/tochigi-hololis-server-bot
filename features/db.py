@@ -138,6 +138,21 @@ def init_db():
             )
         """)
 
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS simultaneous_watch_events (
+                category_id INTEGER PRIMARY KEY,
+                guild_id INTEGER NOT NULL,
+                event_name TEXT NOT NULL,
+                stream_url TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                text_channel_id INTEGER NOT NULL,
+                voice_channel_id INTEGER NOT NULL,
+                renamed INTEGER DEFAULT 0,
+                chat_unlocked INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'active'
+            )
+        """)
+
         conn.commit()
         conn.close()
     except sqlite3.Error as e:
@@ -220,6 +235,95 @@ def mark_post_unlocked(thread_id: int):
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute("UPDATE posts SET is_unlocked = 1 WHERE thread_id = ?", (thread_id,))
+    conn.commit()
+    conn.close()
+
+
+def save_simultaneous_watch(
+    guild_id: int,
+    event_name: str,
+    stream_url: str,
+    start_time: str,
+    category_id: int,
+    text_channel_id: int,
+    voice_channel_id: int,
+    renamed: bool,
+    chat_unlocked: bool
+):
+    """同時視聴予約を保存する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        INSERT OR REPLACE INTO simultaneous_watch_events
+        (
+            category_id,
+            guild_id,
+            event_name,
+            stream_url,
+            start_time,
+            text_channel_id,
+            voice_channel_id,
+            renamed,
+            chat_unlocked,
+            status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+        """,
+        (
+            category_id,
+            guild_id,
+            event_name,
+            stream_url,
+            start_time,
+            text_channel_id,
+            voice_channel_id,
+            1 if renamed else 0,
+            1 if chat_unlocked else 0
+        )
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_simultaneous_watch_events():
+    """自動更新対象の同時視聴予約一覧を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT guild_id, event_name, stream_url, start_time,
+               category_id, text_channel_id, voice_channel_id,
+               renamed, chat_unlocked
+        FROM simultaneous_watch_events
+        WHERE status = 'active'
+        """
+    )
+    rows = c.fetchall()
+    conn.close()
+    return rows
+
+
+def mark_simultaneous_watch_renamed(category_id: int):
+    """同時視聴カテゴリの名前変更済みを保存する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE simultaneous_watch_events SET renamed = 1 WHERE category_id = ?",
+        (category_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_simultaneous_watch_chat_unlocked(category_id: int):
+    """同時視聴チャットの解禁済みを保存する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE simultaneous_watch_events SET chat_unlocked = 1 WHERE category_id = ?",
+        (category_id,)
+    )
     conn.commit()
     conn.close()
 

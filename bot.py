@@ -44,6 +44,7 @@ from features.live_forum import (
     AdminPanelView,
     process_scheduled_unlocks,
 )
+from features.simultaneous_watch import process_simultaneous_watch_updates
 from features.support import (
     can_configure_support,
     SupportSettingsView,
@@ -414,6 +415,7 @@ class LiveBot(commands.Bot):
         self.add_view(FirstVerifyStartView())
         self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
+        self.check_simultaneous_watch_task.start()
         self.close_expired_first_verify_task.start()
         self.update_member_stats_task.start()
 
@@ -651,6 +653,11 @@ class LiveBot(commands.Bot):
     async def check_unlock_task(self):
         """開演時刻を過ぎたロック中フォーラム投稿を自動解除する。"""
         await process_scheduled_unlocks(self)
+
+    @tasks.loop(minutes=1)
+    async def check_simultaneous_watch_task(self):
+        """同時視聴のカテゴリ名変更とチャット解禁を1分ごと処理する。"""
+        await process_simultaneous_watch_updates(self)
 
     @tasks.loop(minutes=1)
     async def close_expired_first_verify_task(self):
