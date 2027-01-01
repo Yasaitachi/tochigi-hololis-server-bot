@@ -391,8 +391,11 @@ class FirstVerifyStartView(discord.ui.View):
                 view_channel=True,
                 send_messages=True,
                 read_message_history=True,
-                attach_files=True,
-                embed_links=True
+                attach_files=False,
+                embed_links=False,
+                add_reactions=False,
+                use_external_emojis=False,
+                use_external_stickers=False
             ),
             staff_role: discord.PermissionOverwrite(
                 view_channel=True,

@@ -34,7 +34,7 @@ Discord Developer PortalでBOTを作成し、次のPrivileged Gateway Intentsを
 
 - Server Members Intent
 - Presence Intentは不要
-- Message Content Intentは通常不要
+- Message Content Intentを有効化（第一認証の通常メッセージ回答に必要）
 
 BOTに以下の権限を付与してください。
 

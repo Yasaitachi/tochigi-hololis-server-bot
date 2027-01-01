@@ -393,6 +393,7 @@ class LiveBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
         intents.members = True
+        intents.message_content = True
         super().__init__(command_prefix="!", intents=intents)
         self._commands_synced = False
         self._commands_sync_lock = asyncio.Lock()
