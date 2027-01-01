@@ -572,10 +572,7 @@ class LiveBot(commands.Bot):
                     "運営チームが内容を確認してください。"
                 ),
                 color=discord.Color.orange()
-            )
-        )
-        await message.channel.send(
-            "運営チーム用判定:",
+            ),
             view=FirstVerifyDecisionView()
         )
 

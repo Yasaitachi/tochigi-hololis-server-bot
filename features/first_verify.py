@@ -237,6 +237,13 @@ class FirstVerifyDecisionView(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True)
+        for item in self.children:
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
+        try:
+            await interaction.message.edit(view=self)
+        except (discord.Forbidden, discord.HTTPException, AttributeError):
+            pass
         if approved:
             await applicant.add_roles(first_role, reason="第一認証を承認")
             await interaction.channel.send(
