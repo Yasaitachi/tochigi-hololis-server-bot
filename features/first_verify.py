@@ -2,7 +2,8 @@ import asyncio
 import datetime
 import re
 import random
-import unicodedata
+import json
+import os
 
 import discord
 
@@ -24,42 +25,42 @@ from features.db import (
 )
 
 
-FIRST_VERIFY_QUESTIONS = {
-    "tochigi_capital": {
-        "question": "栃木県の県庁所在地はどこですか？",
-        "answers": ("宇都宮市", "宇都宮", "うつのみや"),
-    },
-    "hokkaido_capital": {
-        "question": "北海道の道庁所在地はどこですか？",
-        "answers": ("札幌市", "札幌", "さっぽろ"),
-    },
-    "japan_capital": {
-        "question": "日本の首都はどこですか？",
-        "answers": ("東京", "東京都", "とうきょう"),
-    },
-    "addition_12": {
-        "question": "7 + 5 の答えを数字で入力してください。",
-        "answers": ("12", "１２"),
-    },
-    "addition_15": {
-        "question": "8 + 7 の答えを数字で入力してください。",
-        "answers": ("15", "１５"),
-    },
-    "addition_20": {
-        "question": "14 + 6 の答えを数字で入力してください。",
-        "answers": ("20", "２０"),
-    },
-    "multiply_24": {
-        "question": "6 × 4 の答えを数字で入力してください。",
-        "answers": ("24", "２４"),
-    },
-}
+FIRST_VERIFY_QUESTION_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "first_verify_questions.json"
+)
 
 
-def normalize_answer(value: str) -> str:
-    normalized = unicodedata.normalize("NFKC", value).strip().lower()
-    normalized = normalized.replace(" ", "").replace("　", "")
-    return normalized
+def load_first_verify_questions() -> list[str]:
+    """first_verify_questions.jsonから質問文だけを読み込む。"""
+    try:
+        with open(FIRST_VERIFY_QUESTION_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        print(f"[第一認証質問読み込みエラー] ファイルがありません: {FIRST_VERIFY_QUESTION_FILE}")
+        return []
+    except json.JSONDecodeError as error:
+        print(f"[第一認証質問読み込みエラー] JSON形式が不正です: {error}")
+        return []
+    except OSError as error:
+        print(f"[第一認証質問読み込みエラー] 読み込みに失敗しました: {error}")
+        return []
+
+    if not isinstance(data, list):
+        print("[第一認証質問読み込みエラー] JSONのトップレベルは配列である必要があります。")
+        return []
+
+    questions: list[str] = []
+    for item in data:
+        if isinstance(item, str):
+            question = item.strip()
+        elif isinstance(item, dict):
+            question = str(item.get("question") or item.get("text") or "").strip()
+        else:
+            question = ""
+        if question:
+            questions.append(question)
+    return questions
 
 
 class FirstVerifyCategorySelect(discord.ui.Select):
@@ -216,14 +217,7 @@ class FirstVerifyAnswerModal(discord.ui.Modal, title="第一認証の回答"):
         set_first_verify_answer(interaction.channel.id, answer_text)
 
         question_key = get_first_verify_question(interaction.channel.id)
-        question = FIRST_VERIFY_QUESTIONS.get(question_key)
-        is_correct = False
-        if question:
-            normalized_answer = normalize_answer(answer_text)
-            is_correct = any(
-                normalize_answer(correct) == normalized_answer
-                for correct in question["answers"]
-            )
+        question = question_key or "質問ファイルを確認できませんでした"
 
         await interaction.response.send_message(
             "回答を運営チームへ送信しました。審査をお待ちください。",
@@ -234,9 +228,10 @@ class FirstVerifyAnswerModal(discord.ui.Modal, title="第一認証の回答"):
                 title="第一認証回答",
                 description=(
                     f"{interaction.user.mention} の回答：**{answer_text}**\n"
-                    f"自動判定：{'正解' if is_correct else '要確認'}"
+                    f"質問：{question}\n"
+                    "運営チームが内容を確認してください。"
                 ),
-                color=discord.Color.green() if is_correct else discord.Color.orange()
+                color=discord.Color.orange()
             )
         )
 
@@ -420,6 +415,15 @@ class FirstVerifyStartView(discord.ui.View):
             await interaction.response.send_message("サーバー内でのみ利用できます。", ephemeral=True)
             return
 
+        questions = load_first_verify_questions()
+        if not questions:
+            await interaction.response.send_message(
+                "第一認証の質問ファイルが読み込めません。\n"
+                f"管理者は `{os.path.basename(FIRST_VERIFY_QUESTION_FILE)}` を確認してください。",
+                ephemeral=True
+            )
+            return
+
         category_id, first_role_id, staff_role_id = get_first_verify_settings(interaction.guild.id)
         category = interaction.guild.get_channel(category_id) if category_id else None
         first_role = interaction.guild.get_role(first_role_id) if first_role_id else None
@@ -507,9 +511,8 @@ class FirstVerifyStartView(discord.ui.View):
                 interaction.user.id,
                 now_str
             )
-            question_key = random.choice(list(FIRST_VERIFY_QUESTIONS.keys()))
-            set_first_verify_question(channel.id, question_key)
-            question = FIRST_VERIFY_QUESTIONS[question_key]["question"]
+            question = random.choice(questions)
+            set_first_verify_question(channel.id, question)
 
             embed = discord.Embed(
                 title="第一認証",

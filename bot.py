@@ -1,6 +1,7 @@
 import os
 import datetime
 import asyncio
+import json
 
 import discord
 from discord import app_commands
@@ -14,6 +15,7 @@ from features.db import (
     get_target_forum_id,
     get_support_settings,
     get_verify_role_id,
+    get_verify_channel_id,
     set_verify_channel_id,
     get_welcome_channel_id,
     get_mod_log_channel_id,
@@ -24,10 +26,12 @@ from features.db import (
 from features.welcome_verify import (
     build_rule_embeds,
     dispatch_welcome_message,
-    VerifyRoleSelectView,
-    VerifyButtonView,
     WelcomeChannelSelectView,
     WelcomePanelView,
+)
+from features.second_verify import (
+    VerifyRoleSelectView,
+    VerifyButtonView,
 )
 from features.live_forum import (
     ForumSelectView,
@@ -79,7 +83,7 @@ class MasterAdminPanelView(discord.ui.View):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="ウェルカム送信先",
+        label="ウェルカム設定",
         style=discord.ButtonStyle.primary,
         custom_id="master_set_welcome_channel_btn",
         row=0
@@ -108,7 +112,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="1. 第二認証ロールを設定",
+        label="第二認証ロール",
         style=discord.ButtonStyle.success,
         custom_id="master_set_verify_role_btn",
         row=0
@@ -134,7 +138,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="ライブ感想フォーラムを設定",
+        label="ライブ感想設定",
         style=discord.ButtonStyle.secondary,
         custom_id="master_set_live_forum_btn",
         row=1
@@ -196,7 +200,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="モデレーションログ先を設定",
+        label="モデレーションログ",
         style=discord.ButtonStyle.danger,
         custom_id="master_set_mod_log_channel_btn",
         row=2
@@ -225,7 +229,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="地域ロールを設定",
+        label="地域ロール",
         style=discord.ButtonStyle.primary,
         custom_id="master_set_region_roles_btn",
         row=2
@@ -245,7 +249,7 @@ class MasterAdminPanelView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="第一認証を設定",
+        label="第一認証設定",
         style=discord.ButtonStyle.danger,
         custom_id="master_set_first_verify_btn",
         row=3
@@ -326,17 +330,36 @@ class MasterAdminPanelView(discord.ui.View):
         cat_id, support_role_id = get_support_settings(interaction.guild_id)
         mod_log_id = get_mod_log_channel_id(interaction.guild_id)
         first_cat_id, first_role_id, first_staff_role_id = get_first_verify_settings(interaction.guild_id)
+        second_channel_id = get_verify_channel_id(interaction.guild_id)
+        second_channel = interaction.guild.get_channel(second_channel_id) if second_channel_id else None
+
+        question_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "first_verify_questions.json")
+        question_file_ok = False
+        try:
+            with open(question_file, "r", encoding="utf-8") as file:
+                question_data = json.load(file)
+            question_file_ok = isinstance(question_data, list) and len(question_data) > 0
+        except (OSError, json.JSONDecodeError):
+            question_file_ok = False
+
+        region_roles_ready = all(
+            resolve_region_role(interaction.guild, area) is not None
+            for area in REGION_AREAS
+        )
 
         checks = [
             ("ウェルカム送信先", interaction.guild.get_channel(welcome_id) if welcome_id else None),
             ("第二認証ロール", interaction.guild.get_role(verify_role_id) if verify_role_id else None),
+            ("第二認証専用チャンネル", second_channel if isinstance(second_channel, discord.TextChannel) else None),
             ("ライブ感想フォーラム", interaction.guild.get_channel(forum_id) if forum_id else None),
             ("お問い合わせカテゴリ", interaction.guild.get_channel(cat_id) if cat_id else None),
             ("お問い合わせ運営ロール", interaction.guild.get_role(support_role_id) if support_role_id else None),
             ("モデレーションログ先", interaction.guild.get_channel(mod_log_id) if mod_log_id else None),
+            ("地域ロール（5エリア）", True if region_roles_ready else None),
             ("第一認証カテゴリ", interaction.guild.get_channel(first_cat_id) if first_cat_id else None),
             ("第一認証付与ロール", interaction.guild.get_role(first_role_id) if first_role_id else None),
             ("第一認証確認ロール", interaction.guild.get_role(first_staff_role_id) if first_staff_role_id else None),
+            ("第一認証質問ファイル", True if question_file_ok else None),
         ]
 
         missing = [name for name, value in checks if value is None]
@@ -595,6 +618,9 @@ async def admin_panel(interaction: discord.Interaction):
     verify_role_id = get_verify_role_id(interaction.guild_id)
     verify_role = interaction.guild.get_role(verify_role_id) if verify_role_id else None
     verify_label = verify_role.mention if verify_role else "未設定"
+    second_channel_id = get_verify_channel_id(interaction.guild_id)
+    second_channel = interaction.guild.get_channel(second_channel_id) if second_channel_id else None
+    second_channel_label = second_channel.mention if isinstance(second_channel, discord.TextChannel) else "未設定"
 
     forum_id = get_target_forum_id(interaction.guild_id)
     forum_ch = interaction.guild.get_channel(forum_id) if forum_id else None
@@ -631,6 +657,7 @@ async def admin_panel(interaction: discord.Interaction):
     )
     embed.add_field(name="ウェルカム送信先", value=welcome_label, inline=True)
     embed.add_field(name="認証ロール", value=verify_label, inline=True)
+    embed.add_field(name="第二認証チャンネル", value=second_channel_label, inline=True)
     embed.add_field(name="ライブ感想フォーラム", value=forum_label, inline=True)
     embed.add_field(name="お問い合わせカテゴリ", value=cat_label, inline=True)
     embed.add_field(name="運営チームロール", value=support_role_label, inline=True)
@@ -816,8 +843,10 @@ async def second_verify_panel(interaction: discord.Interaction):
     embed = discord.Embed(
         title="サーバー認証",
         description=(
-            "下の「認証する」ボタンを押すと認証ロールを付与します。\n"
-            "このボタンはこの専用認証チャンネル内でのみ使用できます。"
+            "「認証コードを発行」を押すと、DMに6桁の認証コードを送信します。\n"
+            "DMでコードを確認し、「コードを入力」から認証を完了してください。\n"
+            "コードの有効期限は発行から10分です。期限切れの場合は再発行してください。\n"
+            "この認証は専用認証チャンネル内でのみ使用できます。"
         ),
         color=discord.Color.green()
     )

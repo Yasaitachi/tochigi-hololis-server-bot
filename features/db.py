@@ -125,6 +125,19 @@ def init_db():
         if "answer_text" not in first_verify_columns:
             c.execute("ALTER TABLE first_verify_channels ADD COLUMN answer_text TEXT")
 
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS second_verify_codes (
+                guild_id INTEGER,
+                user_id INTEGER,
+                code_salt TEXT NOT NULL,
+                code_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                issued_at INTEGER NOT NULL,
+                used_at INTEGER,
+                PRIMARY KEY (guild_id, user_id)
+            )
+        """)
+
         conn.commit()
         conn.close()
     except sqlite3.Error as e:
@@ -417,6 +430,74 @@ def set_verify_channel_id(guild_id: int, channel_id: int | None):
     c.execute(
         "UPDATE guild_settings SET verify_channel_id = ? WHERE guild_id = ?",
         (channel_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def issue_second_verify_code(
+    guild_id: int,
+    user_id: int,
+    code_salt: str,
+    code_hash: str,
+    issued_at: int,
+    expires_at: int
+):
+    """第二認証コードを発行し、既存コードを上書きする。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        INSERT OR REPLACE INTO second_verify_codes
+        (guild_id, user_id, code_salt, code_hash, expires_at, issued_at, used_at)
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
+        """,
+        (guild_id, user_id, code_salt, code_hash, expires_at, issued_at)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_second_verify_code(guild_id: int, user_id: int) -> tuple[str, str, int, int | None, int] | None:
+    """コードのソルト、ハッシュ、有効期限、使用日時、発行日時を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT code_salt, code_hash, expires_at, used_at, issued_at
+        FROM second_verify_codes
+        WHERE guild_id = ? AND user_id = ?
+        """,
+        (guild_id, user_id)
+    )
+    row = c.fetchone()
+    conn.close()
+    return tuple(row) if row else None
+
+
+def mark_second_verify_code_used(guild_id: int, user_id: int, used_at: int):
+    """第二認証コードを使用済みにする。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        UPDATE second_verify_codes
+        SET used_at = ?
+        WHERE guild_id = ? AND user_id = ?
+        """,
+        (used_at, guild_id, user_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def revoke_second_verify_code(guild_id: int, user_id: int):
+    """第二認証コードを無効化する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "DELETE FROM second_verify_codes WHERE guild_id = ? AND user_id = ?",
+        (guild_id, user_id)
     )
     conn.commit()
     conn.close()
