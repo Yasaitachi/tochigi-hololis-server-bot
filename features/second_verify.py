@@ -1,4 +1,3 @@
-import datetime
 import hashlib
 import hmac
 import secrets
@@ -233,10 +232,6 @@ class VerifyButtonView(discord.ui.View):
             expires_at
         )
 
-        expires_at_jst = datetime.datetime.fromtimestamp(
-            expires_at,
-            datetime.timezone(datetime.timedelta(hours=9))
-        )
         dm_embed = discord.Embed(
             title="第二認証コード",
             description=(
@@ -248,7 +243,9 @@ class VerifyButtonView(discord.ui.View):
         dm_embed.add_field(name="6桁コード", value=f"```{code}```", inline=False)
         dm_embed.add_field(
             name="有効期限",
-            value=expires_at_jst.strftime("%Y-%m-%d %H:%M:%S JST"),
+            value=(
+                f"<t:{expires_at}:F>（<t:{expires_at}:R>）"
+            ),
             inline=False
         )
 
@@ -304,24 +301,19 @@ class VerifyButtonView(discord.ui.View):
         if used_at is not None:
             status = "コードは使用済みです。再認証が必要な場合は新しいコードを発行してください。"
         elif now >= expires_at:
-            status = "コードの有効期限が切れています。「認証コードを発行」で再発行してください。"
+            status = (
+                f"コードの有効期限（<t:{expires_at}:F>、<t:{expires_at}:R>）が切れています。\n"
+                "「認証コードを発行」で再発行してください。"
+            )
         else:
             remaining = expires_at - now
-            expires_at_jst = datetime.datetime.fromtimestamp(
-                expires_at,
-                datetime.timezone(datetime.timedelta(hours=9))
-            )
             status = (
                 f"コードは有効です。残り約 **{remaining // 60}分** です。\n"
-                f"期限：`{expires_at_jst.strftime('%H:%M:%S JST')}`"
+                f"期限：<t:{expires_at}:F>（<t:{expires_at}:R>）"
             )
 
-        issued_at_jst = datetime.datetime.fromtimestamp(
-            issued_at,
-            datetime.timezone(datetime.timedelta(hours=9))
-        )
         await interaction.response.send_message(
-            f"{status}\n発行時刻：`{issued_at_jst.strftime('%H:%M:%S JST')}`",
+            f"{status}\n発行時刻：<t:{issued_at}:F>",
             ephemeral=True
         )
 
