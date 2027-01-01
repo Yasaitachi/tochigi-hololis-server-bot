@@ -13,6 +13,7 @@ from features.db import (
     get_simultaneous_watch_archive_category_id,
     set_simultaneous_watch_archive_category_id,
     mark_simultaneous_watch_archived,
+    get_verify_role_id,
 )
 
 
@@ -81,9 +82,28 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
         await interaction.response.defer(ephemeral=True)
 
         try:
+            verify_role_id = get_verify_role_id(interaction.guild.id)
+            verify_role = (
+                interaction.guild.get_role(verify_role_id)
+                if verify_role_id is not None
+                else None
+            )
+            await category.set_permissions(
+                interaction.guild.default_role,
+                view_channel=False,
+                connect=False,
+                send_messages=False
+            )
+            if verify_role is not None:
+                await category.set_permissions(
+                    verify_role,
+                    view_channel=True,
+                    connect=True,
+                    send_messages=False
+                )
             overwrites = {
                 interaction.guild.default_role: discord.PermissionOverwrite(
-                    view_channel=True,
+                    view_channel=False,
                     send_messages=False,
                     add_reactions=False
                 ),
@@ -94,6 +114,13 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
                     manage_permissions=True
                 )
             }
+            if verify_role is not None:
+                overwrites[verify_role] = discord.PermissionOverwrite(
+                    view_channel=True,
+                    send_messages=False,
+                    add_reactions=False,
+                    connect=True
+                )
             text_channel = await interaction.guild.create_text_channel(
                 name="連携チャンネル",
                 category=category,
@@ -123,11 +150,12 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
                 )
 
             if chat_unlocked:
-                await text_channel.set_permissions(
-                    interaction.guild.default_role,
-                    send_messages=True,
-                    add_reactions=True
-                )
+                if verify_role is not None:
+                    await text_channel.set_permissions(
+                        verify_role,
+                        send_messages=True,
+                        add_reactions=True
+                    )
 
             save_simultaneous_watch(
                 guild_id=interaction.guild.id,
@@ -361,6 +389,42 @@ class SimultaneousWatchArchiveSelect(discord.ui.Select):
             return
 
         try:
+            original_category = interaction.guild.get_channel(category_id)
+            if isinstance(original_category, discord.CategoryChannel):
+                await original_category.set_permissions(
+                    interaction.guild.default_role,
+                    view_channel=False,
+                    connect=False,
+                    send_messages=False
+                )
+                verify_role_id = get_verify_role_id(interaction.guild.id)
+                verify_role = (
+                    interaction.guild.get_role(verify_role_id)
+                    if verify_role_id is not None
+                    else None
+                )
+                if verify_role is not None:
+                    await original_category.set_permissions(
+                        verify_role,
+                        view_channel=False,
+                        connect=False,
+                        send_messages=False
+                    )
+
+            voice_channel = interaction.guild.get_channel(event[6])
+            if isinstance(voice_channel, discord.VoiceChannel):
+                await voice_channel.set_permissions(
+                    interaction.guild.default_role,
+                    view_channel=False,
+                    connect=False
+                )
+                if verify_role is not None:
+                    await voice_channel.set_permissions(
+                        verify_role,
+                        view_channel=False,
+                        connect=False
+                    )
+
             await text_channel.edit(
                 category=archive_category,
                 name=f"{event[1]}-アーカイブ"[:100],
@@ -371,6 +435,18 @@ class SimultaneousWatchArchiveSelect(discord.ui.Select):
                 send_messages=False,
                 add_reactions=False
             )
+            verify_role_id = get_verify_role_id(interaction.guild.id)
+            verify_role = (
+                interaction.guild.get_role(verify_role_id)
+                if verify_role_id is not None
+                else None
+            )
+            if verify_role is not None:
+                await text_channel.set_permissions(
+                    verify_role,
+                    send_messages=False,
+                    add_reactions=False
+                )
             mark_simultaneous_watch_archived(category_id)
             await interaction.response.edit_message(
                 content=f"{text_channel.mention} を **{archive_category.name}** に移動し、アーカイブしました。",
@@ -586,11 +662,14 @@ async def process_simultaneous_watch_updates(client: discord.Client):
             text_channel = guild.get_channel(text_channel_id)
             if isinstance(text_channel, discord.TextChannel) and not chat_unlocked:
                 if now >= start_dt - datetime.timedelta(hours=1):
-                    await text_channel.set_permissions(
-                        guild.default_role,
-                        send_messages=True,
-                        add_reactions=True
-                    )
+                    verify_role_id = get_verify_role_id(guild.id)
+                    verify_role = guild.get_role(verify_role_id) if verify_role_id is not None else None
+                    if verify_role is not None:
+                        await text_channel.set_permissions(
+                            verify_role,
+                            send_messages=True,
+                            add_reactions=True
+                        )
                     mark_simultaneous_watch_chat_unlocked(category_id)
         except discord.Forbidden:
             print(f"[同時視聴自動更新エラー] 権限不足: guild={guild_id}")
