@@ -668,6 +668,8 @@ class LiveBot(commands.Bot):
 
             if now < created + datetime.timedelta(hours=1):
                 continue
+            if answer_text is not None and answer_text.strip():
+                continue
 
             guild = self.get_guild(guild_id)
             if guild is not None:
