@@ -313,7 +313,7 @@ def get_simultaneous_watch_events():
         """
         SELECT guild_id, event_name, stream_url, start_time,
                category_id, text_channel_id, voice_channel_id,
-               renamed, chat_unlocked
+               renamed, chat_unlocked, scheduled_event_id
         FROM simultaneous_watch_events
         WHERE status = 'active'
         """
@@ -353,6 +353,18 @@ def mark_simultaneous_watch_archived(category_id: int):
     c = conn.cursor()
     c.execute(
         "UPDATE simultaneous_watch_events SET status = 'archived' WHERE category_id = ?",
+        (category_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
+def mark_simultaneous_watch_cancelled(category_id: int):
+    """同時視聴イベントをキャンセル済みにする。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE simultaneous_watch_events SET status = 'cancelled' WHERE category_id = ?",
         (category_id,)
     )
     conn.commit()
