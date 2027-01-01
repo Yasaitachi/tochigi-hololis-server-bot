@@ -1,7 +1,9 @@
 import hashlib
 import hmac
+import re
 import secrets
 import time
+import unicodedata
 
 import discord
 
@@ -111,7 +113,10 @@ class VerifyCodeModal(discord.ui.Modal, title="第二認証コード"):
             )
             return
 
-        submitted = str(self.code.value).strip()
+        submitted = str(self.code.value)
+        submitted = unicodedata.normalize("NFKC", submitted)
+        submitted = re.sub(r"[`｀]", "", submitted)
+        submitted = re.sub(r"\s+", "", submitted)
         if not submitted.isdigit():
             await interaction.response.send_message(
                 "コードは数字6桁で入力してください。",
