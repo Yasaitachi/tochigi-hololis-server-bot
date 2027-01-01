@@ -52,6 +52,7 @@ from features.region_role import (
 from features.mod_log import (
     ModLogChannelSelectView,
     send_mod_log,
+    send_bot_update_log,
 )
 from features.first_verify import (
     FirstVerifyStartView,
@@ -392,6 +393,7 @@ class LiveBot(commands.Bot):
         super().__init__(command_prefix="!", intents=intents)
         self._commands_synced = False
         self._commands_sync_lock = asyncio.Lock()
+        self._bot_update_logged = False
 
     async def setup_hook(self):
         """DB初期化・永続View登録・定期タスク開始を行う。"""
@@ -520,6 +522,14 @@ class LiveBot(commands.Bot):
             await self.sync_target_guilds()
         except Exception as e:
             print(f"[コマンド同期エラー] {e}")
+
+        if not self._bot_update_logged:
+            self._bot_update_logged = True
+            for guild in self.guilds:
+                try:
+                    await send_bot_update_log(self, guild)
+                except Exception as error:
+                    print(f"[BOT更新ログ送信エラー] guild={guild.id}: {error}")
         print(f"ログイン完了: {self.user} (ID: {self.user.id})")
 
     async def on_resumed(self):

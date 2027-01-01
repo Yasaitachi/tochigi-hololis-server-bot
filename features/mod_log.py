@@ -1,5 +1,7 @@
 import datetime
 import discord
+import os
+import subprocess
 
 from features.db import (
     JST,
@@ -68,6 +70,68 @@ async def send_mod_log(
         print(f"[モデレーションログ送信エラー] 権限不足: guild={guild.id} channel={channel.id}")
     except Exception as e:
         print(f"[モデレーションログ送信エラー] guild={guild.id} target={target_user.id}: {e}")
+
+
+async def send_bot_update_log(
+    client: discord.Client,
+    guild: discord.Guild
+):
+    """BOT起動時に現在のGitコミット情報をモデレーションログへ通知する。"""
+    log_channel_id = get_mod_log_channel_id(guild.id)
+    if not log_channel_id:
+        return
+
+    channel = guild.get_channel(log_channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        try:
+            fetched = await client.fetch_channel(log_channel_id)
+            channel = fetched if isinstance(fetched, discord.TextChannel) else None
+        except Exception as error:
+            print(f"[BOT更新ログ送信エラー] チャンネル取得失敗 ({log_channel_id}): {error}")
+            return
+
+    if channel is None:
+        return
+
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        commit_hash = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True
+        ).stdout.strip()
+        commit_subject = subprocess.run(
+            ["git", "log", "-1", "--pretty=%s"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True
+        ).stdout.strip()
+    except (subprocess.SubprocessError, OSError) as error:
+        commit_hash = "取得失敗"
+        commit_subject = f"Git情報を取得できませんでした: {error}"
+
+    now_str = datetime.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S JST")
+    embed = discord.Embed(
+        title="BOT更新通知",
+        description="BOTが起動し、現在のGitコミットを確認しました。",
+        color=discord.Color.blurple(),
+        timestamp=datetime.datetime.now(JST)
+    )
+    embed.add_field(name="コミット", value=f"`{commit_hash}`", inline=True)
+    embed.add_field(name="コミット概要", value=commit_subject or "不明", inline=False)
+    embed.set_footer(text=f"起動日時: {now_str}")
+
+    try:
+        await channel.send(embed=embed)
+    except discord.Forbidden:
+        print(f"[BOT更新ログ送信エラー] 権限不足: guild={guild.id} channel={channel.id}")
+    except Exception as error:
+        print(f"[BOT更新ログ送信エラー] guild={guild.id}: {error}")
 
 
 class ModLogChannelSelect(discord.ui.Select):
