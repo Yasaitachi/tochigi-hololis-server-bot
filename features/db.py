@@ -58,7 +58,8 @@ def init_db():
                 stats_total_channel_id INTEGER,
                 stats_staff_channel_id INTEGER,
                 stats_verify_channel_id INTEGER,
-                simultaneous_watch_category_id INTEGER
+                simultaneous_watch_category_id INTEGER,
+                simultaneous_watch_archive_category_id INTEGER
             )
         """)
 
@@ -80,6 +81,7 @@ def init_db():
             "stats_staff_channel_id": "INTEGER",
             "stats_verify_channel_id": "INTEGER",
             "simultaneous_watch_category_id": "INTEGER",
+            "simultaneous_watch_archive_category_id": "INTEGER",
         }
         for col_name, col_type in migrations.items():
             if col_name not in columns:
@@ -330,6 +332,18 @@ def mark_simultaneous_watch_chat_unlocked(category_id: int):
     conn.close()
 
 
+def mark_simultaneous_watch_archived(category_id: int):
+    """同時視聴イベントをアーカイブ済みにする。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE simultaneous_watch_events SET status = 'archived' WHERE category_id = ?",
+        (category_id,)
+    )
+    conn.commit()
+    conn.close()
+
+
 def get_managed_posts(forum_channel_id: int | None = None, limit: int = 25):
     """Botが管理しているライブ感想投稿の一覧を取得する。"""
     conn = sqlite3.connect(DB_FILE)
@@ -562,6 +576,33 @@ def set_simultaneous_watch_category_id(guild_id: int, category_id: int | None):
     c = conn.cursor()
     c.execute(
         "UPDATE guild_settings SET simultaneous_watch_category_id = ? WHERE guild_id = ?",
+        (category_id, guild_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_simultaneous_watch_archive_category_id(guild_id: int) -> int | None:
+    """同時視聴の連携チャンネルを移動するアーカイブカテゴリIDを取得する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "SELECT simultaneous_watch_archive_category_id FROM guild_settings WHERE guild_id = ?",
+        (guild_id,)
+    )
+    row = c.fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def set_simultaneous_watch_archive_category_id(guild_id: int, category_id: int | None):
+    """同時視聴の連携チャンネルを移動するアーカイブカテゴリIDを保存する。"""
+    ensure_guild_row(guild_id)
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE guild_settings SET simultaneous_watch_archive_category_id = ? WHERE guild_id = ?",
         (category_id, guild_id)
     )
     conn.commit()

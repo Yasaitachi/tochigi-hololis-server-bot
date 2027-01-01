@@ -10,6 +10,9 @@ from features.db import (
     mark_simultaneous_watch_chat_unlocked,
     get_simultaneous_watch_category_id,
     set_simultaneous_watch_category_id,
+    get_simultaneous_watch_archive_category_id,
+    set_simultaneous_watch_archive_category_id,
+    mark_simultaneous_watch_archived,
 )
 
 
@@ -227,6 +230,170 @@ class SimultaneousWatchCategorySelectView(discord.ui.View):
         self.add_item(SimultaneousWatchCategorySelect(guild, current_category_id))
 
 
+class SimultaneousWatchArchiveCategorySelect(discord.ui.Select):
+    """連携テキストチャンネルの移動先アーカイブカテゴリを選択する。"""
+
+    def __init__(self, guild: discord.Guild, current_category_id: int | None):
+        options = [
+            discord.SelectOption(
+                label=category.name[:100],
+                value=str(category.id),
+                default=(category.id == current_category_id)
+            )
+            for category in guild.categories[:25]
+        ]
+        if not options:
+            options.append(
+                discord.SelectOption(
+                    label="カテゴリがありません",
+                    value="none",
+                    default=True
+                )
+            )
+        super().__init__(
+            placeholder="アーカイブカテゴリを選択...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(options) == 1 and options[0].value == "none")
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.values[0] == "none":
+            await interaction.response.edit_message(
+                content="選択可能なカテゴリがありません。",
+                view=None
+            )
+            return
+        category_id = int(self.values[0])
+        set_simultaneous_watch_archive_category_id(interaction.guild_id, category_id)
+        category = interaction.guild.get_channel(category_id) if interaction.guild else None
+        label = category.name if isinstance(category, discord.CategoryChannel) else f"ID:{category_id}"
+        await interaction.response.edit_message(
+            content=f"同時視聴アーカイブカテゴリを **{label}** に設定しました。",
+            view=None
+        )
+
+
+class SimultaneousWatchArchiveCategorySelectView(discord.ui.View):
+    def __init__(self, guild: discord.Guild, current_category_id: int | None):
+        super().__init__(timeout=180)
+        self.add_item(SimultaneousWatchArchiveCategorySelect(guild, current_category_id))
+
+
+class SimultaneousWatchArchiveSelect(discord.ui.Select):
+    """アーカイブする同時視聴イベントを選択する。"""
+
+    def __init__(self, guild: discord.Guild):
+        events = [
+            event for event in get_simultaneous_watch_events()
+            if event[0] == guild.id
+        ]
+        options = []
+        for event in events[:25]:
+            guild_id, event_name, _stream_url, _start_time, category_id, text_channel_id, _voice_channel_id, _renamed, _chat_unlocked = event
+            text_channel = guild.get_channel(text_channel_id)
+            label = event_name[:100]
+            channel_label = f" | {text_channel.name}" if isinstance(text_channel, discord.TextChannel) else ""
+            options.append(
+                discord.SelectOption(
+                    label=(label[:75] + channel_label)[:100],
+                    value=str(category_id)
+                )
+            )
+        if not options:
+            options.append(
+                discord.SelectOption(
+                    label="アーカイブ可能なイベントがありません",
+                    value="none",
+                    default=True
+                )
+            )
+        super().__init__(
+            placeholder="アーカイブする同時視聴を選択...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=(len(options) == 1 and options[0].value == "none")
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.values[0] == "none":
+            await interaction.response.edit_message(
+                content="アーカイブ可能なイベントがありません。",
+                view=None
+            )
+            return
+
+        category_id = int(self.values[0])
+        event = next(
+            (
+                item for item in get_simultaneous_watch_events()
+                if item[0] == interaction.guild_id and item[4] == category_id
+            ),
+            None
+        )
+        archive_category_id = get_simultaneous_watch_archive_category_id(interaction.guild_id)
+        archive_category = (
+            interaction.guild.get_channel(archive_category_id)
+            if archive_category_id is not None
+            else None
+        )
+        if event is None:
+            await interaction.response.edit_message(
+                content="選択した同時視聴イベントが見つかりません。",
+                view=None
+            )
+            return
+        if not isinstance(archive_category, discord.CategoryChannel):
+            await interaction.response.edit_message(
+                content="アーカイブカテゴリが未設定です。",
+                view=None
+            )
+            return
+
+        text_channel = interaction.guild.get_channel(event[5])
+        if not isinstance(text_channel, discord.TextChannel):
+            await interaction.response.edit_message(
+                content="連携テキストチャンネルが見つかりません。",
+                view=None
+            )
+            return
+
+        try:
+            await text_channel.edit(
+                category=archive_category,
+                name=f"{event[1]}-アーカイブ"[:100],
+                reason=f"{interaction.user.name} が同時視聴をアーカイブ"
+            )
+            await text_channel.set_permissions(
+                interaction.guild.default_role,
+                send_messages=False,
+                add_reactions=False
+            )
+            mark_simultaneous_watch_archived(category_id)
+            await interaction.response.edit_message(
+                content=f"{text_channel.mention} を **{archive_category.name}** に移動し、アーカイブしました。",
+                view=None
+            )
+        except discord.Forbidden:
+            await interaction.response.edit_message(
+                content="チャンネルの移動権限がありません。Botに「チャンネルの管理」権限を確認してください。",
+                view=None
+            )
+        except discord.HTTPException as error:
+            await interaction.response.edit_message(
+                content=f"アーカイブ移動中にエラーが発生しました：{error}",
+                view=None
+            )
+
+
+class SimultaneousWatchArchiveSelectView(discord.ui.View):
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=180)
+        self.add_item(SimultaneousWatchArchiveSelect(guild))
+
+
 class SimultaneousWatchPanelView(discord.ui.View):
     """同時視聴予約用の管理パネル。"""
 
@@ -274,6 +441,79 @@ class SimultaneousWatchPanelView(discord.ui.View):
                 interaction.guild,
                 current_category_id
             ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="アーカイブ先カテゴリを設定",
+        style=discord.ButtonStyle.secondary,
+        custom_id="set_simultaneous_watch_archive_category_btn",
+        row=1
+    )
+    async def set_archive_category_button(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button
+    ):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message(
+                "サーバー内でのみ利用できます。",
+                ephemeral=True
+            )
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "このボタンは管理者のみ操作できます。",
+                ephemeral=True
+            )
+            return
+        archive_category_id = get_simultaneous_watch_archive_category_id(interaction.guild.id)
+        archive_category = (
+            interaction.guild.get_channel(archive_category_id)
+            if archive_category_id is not None
+            else None
+        )
+        current_label = (
+            archive_category.name
+            if isinstance(archive_category, discord.CategoryChannel)
+            else "未設定"
+        )
+        await interaction.response.send_message(
+            f"現在のアーカイブ先カテゴリ：**{current_label}**\n"
+            "連携テキストチャンネルを移動する既存カテゴリを選択してください。",
+            view=SimultaneousWatchArchiveCategorySelectView(
+                interaction.guild,
+                archive_category_id
+            ),
+            ephemeral=True
+        )
+
+    @discord.ui.button(
+        label="連携テキストをアーカイブ",
+        style=discord.ButtonStyle.danger,
+        custom_id="archive_simultaneous_watch_text_btn",
+        row=1
+    )
+    async def archive_text_button(
+        self,
+        interaction: discord.Interaction,
+        button: discord.ui.Button
+    ):
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message(
+                "サーバー内でのみ利用できます。",
+                ephemeral=True
+            )
+            return
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "このボタンは管理者のみ操作できます。",
+                ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            "アーカイブする同時視聴を選択してください。",
+            view=SimultaneousWatchArchiveSelectView(interaction.guild),
             ephemeral=True
         )
 
