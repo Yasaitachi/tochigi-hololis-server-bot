@@ -256,8 +256,38 @@ class CreateLivePostModal(discord.ui.Modal, title="現地ライブ感想 投稿�
                 forum_channel.id,
                 raw_live_name,
                 dt.isoformat(),
-                1 if is_already_open else 0
+                1 if is_already_open else 0,
+                None
             )
+
+            scheduled_event_id = None
+            if now < dt:
+                try:
+                    scheduled_event = await guild.create_scheduled_event(
+                        name=raw_live_name,
+                        description=(
+                            f"{post_body}\n"
+                            f"現地ライブ会場：{self.venue.value.strip()}"
+                        ),
+                        start_time=dt,
+                        end_time=dt + datetime.timedelta(hours=3),
+                        entity_type=discord.EntityType.external,
+                        privacy_level=discord.PrivacyLevel.guild_only,
+                        location=self.venue.value.strip()
+                    )
+                    scheduled_event_id = scheduled_event.id
+                    save_live_post(
+                        thread.id,
+                        forum_channel.id,
+                        raw_live_name,
+                        dt.isoformat(),
+                        1 if is_already_open else 0,
+                        scheduled_event_id
+                    )
+                except discord.Forbidden:
+                    print(f"[Discordイベント作成エラー] 権限不足: guild={guild.id}")
+                except discord.HTTPException as error:
+                    print(f"[Discordイベント作成エラー] guild={guild.id}: {error}")
 
             status_msg = (
                 "すでに開演時間を過ぎているため、オープン状態で投稿しました。"

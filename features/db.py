@@ -36,9 +36,14 @@ def init_db():
                 forum_channel_id INTEGER,
                 live_name TEXT,
                 open_time TEXT,
-                is_unlocked INTEGER DEFAULT 0
+                is_unlocked INTEGER DEFAULT 0,
+                scheduled_event_id INTEGER
             )
         """)
+        c.execute("PRAGMA table_info(posts)")
+        post_columns = {col[1] for col in c.fetchall()}
+        if "scheduled_event_id" not in post_columns:
+            c.execute("ALTER TABLE posts ADD COLUMN scheduled_event_id INTEGER")
 
         # サーバー設定
         c.execute("""
@@ -153,9 +158,14 @@ def init_db():
                 voice_channel_id INTEGER NOT NULL,
                 renamed INTEGER DEFAULT 0,
                 chat_unlocked INTEGER DEFAULT 0,
+                scheduled_event_id INTEGER,
                 status TEXT DEFAULT 'active'
             )
         """)
+        c.execute("PRAGMA table_info(simultaneous_watch_events)")
+        watch_columns = {col[1] for col in c.fetchall()}
+        if "scheduled_event_id" not in watch_columns:
+            c.execute("ALTER TABLE simultaneous_watch_events ADD COLUMN scheduled_event_id INTEGER")
 
         conn.commit()
         conn.close()
@@ -206,17 +216,19 @@ def save_live_post(
     forum_channel_id: int,
     live_name: str,
     open_time_iso: str,
-    is_unlocked: int
+    is_unlocked: int,
+    scheduled_event_id: int | None = None
 ):
     """ライブ感想投稿レコードを保存または更新する。"""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute(
         """
-        INSERT OR REPLACE INTO posts (thread_id, forum_channel_id, live_name, open_time, is_unlocked)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO posts
+        (thread_id, forum_channel_id, live_name, open_time, is_unlocked, scheduled_event_id)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (thread_id, forum_channel_id, live_name, open_time_iso, is_unlocked)
+        (thread_id, forum_channel_id, live_name, open_time_iso, is_unlocked, scheduled_event_id)
     )
     conn.commit()
     conn.close()
@@ -252,7 +264,8 @@ def save_simultaneous_watch(
     text_channel_id: int,
     voice_channel_id: int,
     renamed: bool,
-    chat_unlocked: bool
+    chat_unlocked: bool,
+    scheduled_event_id: int | None = None
 ):
     """同時視聴予約を保存する。"""
     conn = sqlite3.connect(DB_FILE)
@@ -270,9 +283,10 @@ def save_simultaneous_watch(
             voice_channel_id,
             renamed,
             chat_unlocked,
+            scheduled_event_id,
             status
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
         """,
         (
             category_id,
@@ -283,7 +297,8 @@ def save_simultaneous_watch(
             text_channel_id,
             voice_channel_id,
             1 if renamed else 0,
-            1 if chat_unlocked else 0
+            1 if chat_unlocked else 0,
+            scheduled_event_id
         )
     )
     conn.commit()

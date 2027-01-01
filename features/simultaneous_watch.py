@@ -157,6 +157,24 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
                         add_reactions=True
                     )
 
+            scheduled_event_id = None
+            if now < start_dt:
+                try:
+                    scheduled_event = await interaction.guild.create_scheduled_event(
+                        name=self.event_name.value.strip(),
+                        description=f"配信URL: {url}",
+                        start_time=start_dt,
+                        end_time=start_dt + datetime.timedelta(hours=3),
+                        entity_type=discord.EntityType.voice,
+                        privacy_level=discord.PrivacyLevel.guild_only,
+                        channel=voice_channel
+                    )
+                    scheduled_event_id = scheduled_event.id
+                except discord.Forbidden:
+                    print(f"[Discordイベント作成エラー] 権限不足: guild={interaction.guild.id}")
+                except discord.HTTPException as error:
+                    print(f"[Discordイベント作成エラー] guild={interaction.guild.id}: {error}")
+
             save_simultaneous_watch(
                 guild_id=interaction.guild.id,
                 event_name=self.event_name.value.strip(),
@@ -166,7 +184,8 @@ class CreateSimultaneousWatchModal(discord.ui.Modal, title="同時視聴を予�
                 text_channel_id=text_channel.id,
                 voice_channel_id=voice_channel.id,
                 renamed=renamed,
-                chat_unlocked=chat_unlocked
+                chat_unlocked=chat_unlocked,
+                scheduled_event_id=scheduled_event_id
             )
 
             embed = discord.Embed(
