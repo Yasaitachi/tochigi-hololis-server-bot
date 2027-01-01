@@ -72,21 +72,21 @@ BOTを再デプロイした後は、Discordのスラッシュコマンド一覧�
 
 ## 初期設定
 
-管理者は `/admin` のサブコマンドで用途別に設定できます。
+管理者は `/admin menu:<項目>` で用途別に設定できます。
 
-| サブコマンド | 用途 |
-|---|---|
-| `/admin welcome` | ウェルカム送信先 |
-| `/admin second` | 第二認証ロール |
-| `/admin first` | 第一認証カテゴリ・ロール |
-| `/admin live` | 現地ライブ感想フォーラム |
-| `/admin watch` | 同時視聴基準カテゴリ |
-| `/admin support` | お問い合わせカテゴリ・運営ロール |
-| `/admin modlog` | モデレーションログ送信先 |
-| `/admin region` | 地域ロール |
-| `/admin status` | 設定状況確認 |
+例：
 
-`/admin status` で未設定項目を確認できます。
+- `/admin menu:welcome`
+- `/admin menu:second`
+- `/admin menu:first`
+- `/admin menu:live`
+- `/admin menu:watch`
+- `/admin menu:support`
+- `/admin menu:modlog`
+- `/admin menu:region`
+- `/admin menu:status`
+
+`menu:status` で未設定項目を確認できます。
 
 ## スラッシュコマンド
 

@@ -703,186 +703,142 @@ class LiveBot(commands.Bot):
 bot = LiveBot()
 
 
-admin_group = app_commands.Group(
-    name="admin",
-    description="用途別の管理設定を開きます",
-    guild_only=True,
-    default_permissions=discord.Permissions(administrator=True)
-)
-
-
-def _require_admin(interaction: discord.Interaction) -> bool:
-    return (
-        interaction.guild is not None
-        and isinstance(interaction.user, discord.Member)
-        and interaction.user.guild_permissions.administrator
-    )
-
-
-@admin_group.command(name="welcome", description="ウェルカム送信先を設定します")
-async def admin_welcome(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
+@bot.tree.command(name="admin", description="用途を選択して運営設定を開きます")
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(menu="開く設定項目")
+@app_commands.choices(menu=[
+    app_commands.Choice(name="ウェルカム", value="welcome"),
+    app_commands.Choice(name="第二認証", value="second"),
+    app_commands.Choice(name="第一認証", value="first"),
+    app_commands.Choice(name="現地ライブ", value="live"),
+    app_commands.Choice(name="同時視聴", value="watch"),
+    app_commands.Choice(name="お問い合わせ", value="support"),
+    app_commands.Choice(name="モデレーションログ", value="modlog"),
+    app_commands.Choice(name="地域ロール", value="region"),
+    app_commands.Choice(name="設定状況", value="status"),
+])
+async def admin_menu(
+    interaction: discord.Interaction,
+    menu: app_commands.Choice[str]
+):
+    if (
+        interaction.guild is None
+        or not isinstance(interaction.user, discord.Member)
+        or not interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message(
+            "このコマンドは管理者のみ利用できます。",
+            ephemeral=True
+        )
         return
-    current_id = get_welcome_channel_id(interaction.guild_id)
-    current = interaction.guild.get_channel(current_id) if current_id else None
-    label = current.mention if isinstance(current, discord.TextChannel) else "未設定"
-    await interaction.response.send_message(
-        f"ウェルカム送信先：{label}",
-        view=WelcomeChannelSelectView(
-            interaction.guild,
-            current_id if isinstance(current, discord.TextChannel) else None
-        ),
-        ephemeral=True
-    )
 
+    choice = menu.value
 
-@admin_group.command(name="second", description="第二認証ロールを設定します")
-async def admin_second(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    role_id = get_verify_role_id(interaction.guild_id)
-    role = interaction.guild.get_role(role_id) if role_id else None
-    await interaction.response.send_message(
-        f"第二認証ロール：{role.mention if role else '未設定'}",
-        view=VerifyRoleSelectView(interaction.guild, role_id),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="first", description="第一認証のカテゴリ・ロールを設定します")
-async def admin_first(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    await interaction.response.send_message(
-        "第一認証の設定を選択してください。",
-        view=FirstVerifySettingsView(interaction.guild),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="live", description="現地ライブ感想フォーラムを設定します")
-async def admin_live(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    forum_id = get_target_forum_id(interaction.guild_id)
-    forum = interaction.guild.get_channel(forum_id) if forum_id else None
-    label = f"`{forum.name}`" if isinstance(forum, discord.ForumChannel) else "未設定"
-    await interaction.response.send_message(
-        f"現地ライブ感想フォーラム：{label}",
-        view=ForumSelectView(
-            interaction.guild,
-            forum_id if isinstance(forum, discord.ForumChannel) else None
-        ),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="watch", description="同時視聴の基準カテゴリを設定します")
-async def admin_watch(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    await interaction.response.send_message(
-        "同時視聴の管理パネルを開きます。",
-        view=SimultaneousWatchPanelView(),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="support", description="お問い合わせカテゴリと運営ロールを設定します")
-async def admin_support(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    cat_id, role_id = get_support_settings(interaction.guild_id)
-    cat = interaction.guild.get_channel(cat_id) if cat_id else None
-    role = interaction.guild.get_role(role_id) if role_id else None
-    await interaction.response.send_message(
-        f"お問い合わせ設定\n・カテゴリ：{cat.name if isinstance(cat, discord.CategoryChannel) else '未設定'}\n"
-        f"・運営ロール：{role.mention if role else '未設定'}",
-        view=SupportSettingsView(
-            interaction.guild,
-            cat_id if isinstance(cat, discord.CategoryChannel) else None,
-            role_id if role else None
-        ),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="modlog", description="モデレーションログ送信先を設定します")
-async def admin_modlog(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    channel_id = get_mod_log_channel_id(interaction.guild_id)
-    channel = interaction.guild.get_channel(channel_id) if channel_id else None
-    await interaction.response.send_message(
-        f"モデレーションログ送信先：{channel.mention if isinstance(channel, discord.TextChannel) else '未設定'}",
-        view=ModLogChannelSelectView(
-            interaction.guild,
-            channel_id if isinstance(channel, discord.TextChannel) else None
-        ),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="region", description="地域ロールを設定します")
-async def admin_region(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    await interaction.response.send_message(
-        "設定する地域を選択してください。",
-        view=RegionRoleSettingsView(interaction.guild),
-        ephemeral=True
-    )
-
-
-@admin_group.command(name="status", description="設定状況を確認します")
-async def admin_status(interaction: discord.Interaction):
-    if not _require_admin(interaction):
-        await interaction.response.send_message("このコマンドは管理者のみ利用できます。", ephemeral=True)
-        return
-    await interaction.response.defer(ephemeral=True)
-
-    welcome_id = get_welcome_channel_id(interaction.guild_id)
-    second_role_id = get_verify_role_id(interaction.guild_id)
-    forum_id = get_target_forum_id(interaction.guild_id)
-    cat_id, support_role_id = get_support_settings(interaction.guild_id)
-    modlog_id = get_mod_log_channel_id(interaction.guild_id)
-    first_cat_id, first_role_id, first_staff_role_id = get_first_verify_settings(interaction.guild_id)
-
-    checks = [
-        ("ウェルカム", interaction.guild.get_channel(welcome_id) if welcome_id else None),
-        ("第二認証ロール", interaction.guild.get_role(second_role_id) if second_role_id else None),
-        ("現地ライブフォーラム", interaction.guild.get_channel(forum_id) if forum_id else None),
-        ("お問い合わせカテゴリ", interaction.guild.get_channel(cat_id) if cat_id else None),
-        ("お問い合わせ運営ロール", interaction.guild.get_role(support_role_id) if support_role_id else None),
-        ("モデレーションログ", interaction.guild.get_channel(modlog_id) if modlog_id else None),
-        ("第一認証カテゴリ", interaction.guild.get_channel(first_cat_id) if first_cat_id else None),
-        ("第一認証付与ロール", interaction.guild.get_role(first_role_id) if first_role_id else None),
-        ("第一認証確認ロール", interaction.guild.get_role(first_staff_role_id) if first_staff_role_id else None),
-    ]
-    missing = [name for name, value in checks if value is None]
-    lines = [f"{'✅' if value is not None else '⚠️'} {name}" for name, value in checks]
-    description = "\n".join(lines)
-    if missing:
-        description += "\n\n未設定: " + "、".join(missing)
-    await interaction.followup.send(
-        embed=discord.Embed(
-            title="運営設定状況",
-            description=description,
-            color=discord.Color.green() if not missing else discord.Color.orange()
-        ),
-        ephemeral=True
-    )
-
-
-bot.tree.add_command(admin_group)
+    if choice == "welcome":
+        current_id = get_welcome_channel_id(interaction.guild_id)
+        current = interaction.guild.get_channel(current_id) if current_id else None
+        await interaction.response.send_message(
+            f"ウェルカム送信先：{current.mention if isinstance(current, discord.TextChannel) else '未設定'}",
+            view=WelcomeChannelSelectView(
+                interaction.guild,
+                current_id if isinstance(current, discord.TextChannel) else None
+            ),
+            ephemeral=True
+        )
+    elif choice == "second":
+        role_id = get_verify_role_id(interaction.guild_id)
+        role = interaction.guild.get_role(role_id) if role_id else None
+        await interaction.response.send_message(
+            f"第二認証ロール：{role.mention if role else '未設定'}",
+            view=VerifyRoleSelectView(interaction.guild, role_id),
+            ephemeral=True
+        )
+    elif choice == "first":
+        await interaction.response.send_message(
+            "第一認証の設定を選択してください。",
+            view=FirstVerifySettingsView(interaction.guild),
+            ephemeral=True
+        )
+    elif choice == "live":
+        forum_id = get_target_forum_id(interaction.guild_id)
+        forum = interaction.guild.get_channel(forum_id) if forum_id else None
+        await interaction.response.send_message(
+            f"現地ライブ感想フォーラム：`{forum.name}`" if isinstance(forum, discord.ForumChannel) else "現地ライブ感想フォーラム：未設定",
+            view=ForumSelectView(
+                interaction.guild,
+                forum_id if isinstance(forum, discord.ForumChannel) else None
+            ),
+            ephemeral=True
+        )
+    elif choice == "watch":
+        await interaction.response.send_message(
+            "同時視聴の管理パネルを開きます。",
+            view=SimultaneousWatchPanelView(),
+            ephemeral=True
+        )
+    elif choice == "support":
+        cat_id, role_id = get_support_settings(interaction.guild_id)
+        cat = interaction.guild.get_channel(cat_id) if cat_id else None
+        role = interaction.guild.get_role(role_id) if role_id else None
+        await interaction.response.send_message(
+            f"お問い合わせ設定\n・カテゴリ：{cat.name if isinstance(cat, discord.CategoryChannel) else '未設定'}\n"
+            f"・運営ロール：{role.mention if role else '未設定'}",
+            view=SupportSettingsView(
+                interaction.guild,
+                cat_id if isinstance(cat, discord.CategoryChannel) else None,
+                role_id if role else None
+            ),
+            ephemeral=True
+        )
+    elif choice == "modlog":
+        channel_id = get_mod_log_channel_id(interaction.guild_id)
+        channel = interaction.guild.get_channel(channel_id) if channel_id else None
+        await interaction.response.send_message(
+            f"モデレーションログ送信先：{channel.mention if isinstance(channel, discord.TextChannel) else '未設定'}",
+            view=ModLogChannelSelectView(
+                interaction.guild,
+                channel_id if isinstance(channel, discord.TextChannel) else None
+            ),
+            ephemeral=True
+        )
+    elif choice == "region":
+        await interaction.response.send_message(
+            "設定する地域を選択してください。",
+            view=RegionRoleSettingsView(interaction.guild),
+            ephemeral=True
+        )
+    elif choice == "status":
+        await interaction.response.defer(ephemeral=True)
+        welcome_id = get_welcome_channel_id(interaction.guild_id)
+        second_role_id = get_verify_role_id(interaction.guild_id)
+        forum_id = get_target_forum_id(interaction.guild_id)
+        cat_id, support_role_id = get_support_settings(interaction.guild_id)
+        modlog_id = get_mod_log_channel_id(interaction.guild_id)
+        first_cat_id, first_role_id, first_staff_role_id = get_first_verify_settings(interaction.guild_id)
+        checks = [
+            ("ウェルカム", interaction.guild.get_channel(welcome_id) if welcome_id else None),
+            ("第二認証ロール", interaction.guild.get_role(second_role_id) if second_role_id else None),
+            ("現地ライブフォーラム", interaction.guild.get_channel(forum_id) if forum_id else None),
+            ("お問い合わせカテゴリ", interaction.guild.get_channel(cat_id) if cat_id else None),
+            ("お問い合わせ運営ロール", interaction.guild.get_role(support_role_id) if support_role_id else None),
+            ("モデレーションログ", interaction.guild.get_channel(modlog_id) if modlog_id else None),
+            ("第一認証カテゴリ", interaction.guild.get_channel(first_cat_id) if first_cat_id else None),
+            ("第一認証付与ロール", interaction.guild.get_role(first_role_id) if first_role_id else None),
+            ("第一認証確認ロール", interaction.guild.get_role(first_staff_role_id) if first_staff_role_id else None),
+        ]
+        missing = [name for name, value in checks if value is None]
+        lines = [f"{'✅' if value is not None else '⚠️'} {name}" for name, value in checks]
+        description = "\n".join(lines)
+        if missing:
+            description += "\n\n未設定: " + "、".join(missing)
+        await interaction.followup.send(
+            embed=discord.Embed(
+                title="運営設定状況",
+                description=description,
+                color=discord.Color.green() if not missing else discord.Color.orange()
+            ),
+            ephemeral=True
+        )
 
 
 @bot.tree.command(name="stats", description="人数表示用ボイスチャンネルを作成します")
