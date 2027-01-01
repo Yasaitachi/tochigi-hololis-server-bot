@@ -26,6 +26,8 @@ from features.db import (
     get_first_verify_answer,
     set_first_verify_answer,
     get_first_verify_question,
+    get_open_first_verify_channels,
+    mark_first_verify_channel_closed,
 )
 from features.welcome_verify import (
     build_rule_embeds,
@@ -412,6 +414,7 @@ class LiveBot(commands.Bot):
         self.add_view(FirstVerifyStartView())
         self.add_view(FirstVerifyDecisionView())
         self.check_unlock_task.start()
+        self.close_expired_first_verify_task.start()
         self.update_member_stats_task.start()
 
     async def _fetch_audit_entry(
@@ -571,6 +574,10 @@ class LiveBot(commands.Bot):
                 color=discord.Color.orange()
             )
         )
+        await message.channel.send(
+            "運営チーム用判定:",
+            view=FirstVerifyDecisionView()
+        )
 
     async def on_resumed(self):
         """再接続時はコマンド同期を繰り返さずレート制限を回避する。"""
@@ -647,6 +654,40 @@ class LiveBot(commands.Bot):
     async def check_unlock_task(self):
         """開演時刻を過ぎたロック中フォーラム投稿を自動解除する。"""
         await process_scheduled_unlocks(self)
+
+    @tasks.loop(minutes=1)
+    async def close_expired_first_verify_task(self):
+        """開始から1時間経過した未審査の第一認証チャンネルを自動削除する。"""
+        now = datetime.datetime.now(JST)
+        for channel_id, guild_id, user_id, created_at, answer_text in get_open_first_verify_channels():
+            try:
+                created = datetime.datetime.strptime(created_at, "%Y-%m-%d %H:%M:%S")
+                created = created.replace(tzinfo=JST)
+            except (TypeError, ValueError):
+                continue
+
+            if now < created + datetime.timedelta(hours=1):
+                continue
+
+            guild = self.get_guild(guild_id)
+            if guild is not None:
+                member = guild.get_member(user_id)
+                if member is not None:
+                    try:
+                        await member.send(
+                            "第一認証の有効期限（1時間）が経過したため、認証チャンネルを閉じました。\n"
+                            "必要な場合は第一認証を開始し直してください。"
+                        )
+                    except discord.Forbidden:
+                        pass
+
+            channel = guild.get_channel(channel_id) if guild is not None else None
+            if isinstance(channel, discord.TextChannel):
+                try:
+                    await channel.delete(reason="第一認証の有効期限（1時間）経過")
+                except (discord.Forbidden, discord.NotFound):
+                    pass
+            mark_first_verify_channel_closed(channel_id)
 
 
 bot = LiveBot()

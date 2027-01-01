@@ -455,10 +455,22 @@ class FirstVerifyStartView(discord.ui.View):
                 content=f"{interaction.user.mention} {staff_role.mention}",
                 embed=embed
             )
-            await channel.send(
-                "運営チーム用判定:",
-                view=FirstVerifyDecisionView()
+            expires_at = int(
+                (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)).timestamp()
             )
+            try:
+                await interaction.user.send(
+                    embed=discord.Embed(
+                        title="第一認証を開始しました",
+                        description=(
+                            f"{channel.mention} の専用チャンネルでランダム質問へ回答してください。\n"
+                            f"チャンネルは自動で閉じる期限：<t:{expires_at}:F>（<t:{expires_at}:R>）"
+                        ),
+                        color=discord.Color.orange()
+                    )
+                )
+            except discord.Forbidden:
+                pass
             await interaction.followup.send(
                 f"第一認証チャンネル {channel.mention} を作成しました。",
                 ephemeral=True

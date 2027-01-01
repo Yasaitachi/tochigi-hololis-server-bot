@@ -661,6 +661,22 @@ def get_first_verify_answer(channel_id: int) -> str | None:
     return row[0] if row else None
 
 
+def get_open_first_verify_channels() -> list[tuple[int, int, int, str, str | None]]:
+    """審査待ちの第一認証チャンネル一覧を取得する。"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute(
+        """
+        SELECT channel_id, guild_id, user_id, created_at, answer_text
+        FROM first_verify_channels
+        WHERE status = 'open'
+        """
+    )
+    rows = c.fetchall()
+    conn.close()
+    return rows
+
+
 def get_welcome_channel_id(guild_id: int) -> int | None:
     """ウェルカムメッセージ送信先のチャンネルIDを取得する。"""
     ensure_guild_row(guild_id)
