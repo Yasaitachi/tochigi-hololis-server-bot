@@ -74,21 +74,11 @@ BOTを再デプロイした後は、Discordのスラッシュコマンド一覧�
 
 ## 初期設定
 
-管理者は `/admin menu:<項目>` で用途別に設定できます。
+`/admin` を実行すると、管理者向け設定パネルが開きます。
 
-例：
-
-- `/admin menu:welcome`
-- `/admin menu:second`
-- `/admin menu:first`
-- `/admin menu:live`
-- `/admin menu:watch`
-- `/admin menu:support`
-- `/admin menu:modlog`
-- `/admin menu:region`
-- `/admin menu:status`
-
-`menu:status` で未設定項目を確認できます。
+- `←` / `→` ボタンでウェルカム、認証、ライブ、同時視聴、お問い合わせなどを切り替え
+- 各カテゴリで「編集」を押すと該当設定を開く
+- 「設定状況」カテゴリで未設定項目の一覧を確認
 
 ## スラッシュコマンド
 
