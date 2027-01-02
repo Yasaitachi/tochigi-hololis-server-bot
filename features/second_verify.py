@@ -166,6 +166,18 @@ class VerifyCodeModal(discord.ui.Modal, title="第二認証コード"):
             if role not in interaction.user.roles:
                 await interaction.user.add_roles(role, reason="第二認証コードの確認")
             mark_second_verify_code_used(interaction.guild_id, interaction.user.id, now)
+            dm_embed = discord.Embed(
+                title="第二認証完了",
+                description=(
+                    f"{interaction.guild.name} の第二認証が完了しました。\n"
+                    f"ロール **{role.name}** が付与されました。"
+                ),
+                color=discord.Color.green()
+            )
+            try:
+                await interaction.user.send(embed=dm_embed)
+            except discord.Forbidden:
+                pass
             await interaction.response.send_message(
                 f"認証が完了しました！ロール **{role.name}** を付与しました。",
                 ephemeral=True
@@ -256,7 +268,7 @@ class VerifyButtonView(discord.ui.View):
             ),
             color=discord.Color.orange()
         )
-        dm_embed.add_field(name="6桁コード", value=code, inline=False)
+        dm_embed.add_field(name="6桁コード", value=f"`{code}`", inline=False)
         dm_embed.add_field(
             name="有効期限",
             value=(
