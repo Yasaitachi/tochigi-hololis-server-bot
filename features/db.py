@@ -1,4 +1,5 @@
 import os
+import datetime
 import sqlite3
 from zoneinfo import ZoneInfo
 
@@ -162,6 +163,17 @@ def init_db():
                 status TEXT DEFAULT 'active'
             )
         """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS bot_status_history (
+                date TEXT PRIMARY KEY,
+                bot_up INTEGER DEFAULT 0,
+                bot_down INTEGER DEFAULT 0,
+                discord_up INTEGER DEFAULT 0,
+                discord_down INTEGER DEFAULT 0,
+                ping_total INTEGER DEFAULT 0,
+                ping_samples INTEGER DEFAULT 0
+            )
+        """)
         c.execute("PRAGMA table_info(simultaneous_watch_events)")
         watch_columns = {col[1] for col in c.fetchall()}
         if "scheduled_event_id" not in watch_columns:
@@ -182,6 +194,60 @@ def ensure_guild_row(guild_id: int):
     c.execute("INSERT OR IGNORE INTO guild_settings (guild_id) VALUES (?)", (guild_id,))
     conn.commit()
     conn.close()
+
+
+def record_bot_status(bot_is_up: bool, discord_is_connected: bool, ping_ms: int):
+    """BOTステータスを当日分の履歴へ記録する。"""
+    date = datetime.datetime.now(JST).strftime("%Y-%m-%d")
+    conn = sqlite3.connect(DB_FILE, timeout=10)
+    conn.execute("PRAGMA busy_timeout = 10000")
+    c = conn.cursor()
+    c.execute("""
+        INSERT INTO bot_status_history (
+            date, bot_up, bot_down, discord_up, discord_down,
+            ping_total, ping_samples
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+            bot_up = bot_up + excluded.bot_up,
+            bot_down = bot_down + excluded.bot_down,
+            discord_up = discord_up + excluded.discord_up,
+            discord_down = discord_down + excluded.discord_down,
+            ping_total = ping_total + excluded.ping_total,
+            ping_samples = ping_samples + excluded.ping_samples
+    """, (
+        date,
+        1 if bot_is_up else 0,
+        0 if bot_is_up else 1,
+        1 if discord_is_connected else 0,
+        0 if discord_is_connected else 1,
+        max(0, ping_ms),
+        1,
+    ))
+    c.execute("""
+        DELETE FROM bot_status_history
+        WHERE date < ?
+    """, ((datetime.datetime.now(JST) - datetime.timedelta(days=90)).strftime("%Y-%m-%d"),))
+    conn.commit()
+    conn.close()
+
+
+def get_bot_status_history(days: int = 90) -> list[tuple]:
+    """直近指定日数分のBOTステータス履歴を古い順に取得する。"""
+    today = datetime.datetime.now(JST)
+    start_date = (today - datetime.timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("""
+        SELECT date, bot_up, bot_down, discord_up, discord_down,
+               ping_total, ping_samples
+        FROM bot_status_history
+        WHERE date >= ?
+        ORDER BY date ASC
+    """, (start_date,))
+    rows = c.fetchall()
+    conn.close()
+    return rows
 
 
 # ==========================================

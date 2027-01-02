@@ -12,6 +12,8 @@ from features.db import (
     JST,
     REGION_AREAS,
     init_db,
+    record_bot_status,
+    get_bot_status_history,
     get_target_forum_id,
     get_support_settings,
     get_verify_role_id,
@@ -444,38 +446,83 @@ class LiveBot(commands.Bot):
         """BOT接続状態を表示するEmbedを作成する。"""
         latency_ms = max(0, round(self.latency * 1000))
         connected = self.is_ready() and self.ws is not None
-        if latency_ms <= 100:
-            latency_text = f"{latency_ms} ms"
-            ping_status = "良好"
-            color = discord.Color.green()
-        elif latency_ms <= 250:
-            latency_text = f"{latency_ms} ms"
-            ping_status = "やや高い"
-            color = discord.Color.orange()
-        else:
-            latency_text = f"{latency_ms} ms"
-            ping_status = "不安定"
-            color = discord.Color.red()
+        bot_is_up = True
+
+        history = get_bot_status_history(90)
+        history_by_date = {row[0]: row for row in history}
+        today = datetime.datetime.now(JST).date()
+
+        bot_segments = []
+        discord_segments = []
+        ping_samples = []
+        for offset in range(89, -1, -1):
+            date = today - datetime.timedelta(days=offset)
+            date_text = date.strftime("%Y-%m-%d")
+            row = history_by_date.get(date_text)
+            if row is None:
+                bot_segments.append("░")
+                discord_segments.append("░")
+                continue
+
+            bot_up, bot_down = row[1], row[2]
+            discord_up, discord_down = row[3], row[4]
+            ping_total, ping_sample_count = row[5], row[6]
+
+            bot_total = bot_up + bot_down
+            discord_total = discord_up + discord_down
+            bot_ratio = (bot_up / bot_total * 100) if bot_total else 100
+            discord_ratio = (discord_up / discord_total * 100) if discord_total else 100
+            if ping_sample_count:
+                ping_samples.append(ping_total / ping_sample_count)
+
+            bot_segments.append("▮" if bot_ratio >= 99.5 else ("▰" if bot_ratio >= 95 else "■"))
+            if discord_ratio < 95:
+                discord_segments.append("■")
+            elif discord_ratio < 99.5:
+                discord_segments.append("▰")
+            else:
+                average_ping = ping_total / ping_sample_count if ping_sample_count else latency_ms
+                discord_segments.append("▮" if average_ping <= 250 else "▰")
+
+        bot_up = sum(row[1] for row in history)
+        bot_down = sum(row[2] for row in history)
+        bot_total = bot_up + bot_down
+        bot_ratio = bot_up / bot_total * 100 if bot_total else 100.0
+
+        discord_up = sum(row[3] for row in history)
+        discord_down = sum(row[4] for row in history)
+        discord_total = discord_up + discord_down
+        discord_ratio = discord_up / discord_total * 100 if discord_total else 100.0
+
+        average_ping = round(sum(ping_samples) / len(ping_samples)) if ping_samples else latency_ms
+        bot_status = "正常" if bot_ratio >= 99.5 else "不安定"
+        discord_status = "正常" if discord_ratio >= 99.5 and connected else "切断中"
 
         embed = discord.Embed(
-            title="BOTステータス",
-            color=color if connected else discord.Color.dark_red()
+            title=f"Botステータス",
+            color=discord.Color.green() if bot_status == "正常" and discord_status == "正常" else discord.Color.orange()
         )
         embed.add_field(
-            name="接続状態",
-            value="🟢 オンライン" if connected else "🔴 オフライン",
-            inline=True
+            name=f"Botの実行  {bot_ratio:.2f}%",
+            value=(
+                f"`{''.join(bot_segments)}`\n"
+                f"`稼働時間: {self._format_uptime()}　{'正常' if bot_status == '正常' else '不安定'}`"
+            ),
+            inline=False
         )
         embed.add_field(
-            name="Discord Ping",
-            value=f"{latency_text}（{ping_status}）",
-            inline=True
+            name=f"Discordとの接続  {discord_ratio:.2f}%",
+            value=(
+                f"`応答 {latency_ms}ms（平均 {average_ping}ms）　"
+                f"{'正常' if discord_status == '正常' else '切断中'}`\n"
+                f"`{''.join(discord_segments)}`"
+            ),
+            inline=False
         )
-        embed.add_field(name="稼働時間", value=self._format_uptime(), inline=True)
         embed.add_field(
-            name="コマンド同期",
-            value="✅ 完了" if self._commands_synced else "⏳ 同期中",
-            inline=True
+            name="期間",
+            value="90日前　　　　　　　　　　　今日",
+            inline=False
         )
         updated_at = datetime.datetime.now(JST).strftime("%Y/%m/%d %H:%M:%S JST")
         embed.set_footer(text=f"最終更新: {updated_at} ｜ 10秒ごとに更新")
@@ -714,6 +761,9 @@ class LiveBot(commands.Bot):
     @tasks.loop(seconds=10)
     async def update_bot_status_task(self):
         """/botstatusで表示したカードを10秒ごとに更新する。"""
+        connected = self.is_ready() and self.ws is not None
+        ping_ms = max(0, round(self.latency * 1000))
+        record_bot_status(True, connected, ping_ms)
         embed = self.build_bot_status_embed()
         for message_id, channel_id in list(self._status_messages.items()):
             channel = self.get_channel(channel_id)
@@ -1019,6 +1069,9 @@ async def bot_status(interaction: discord.Interaction):
         )
         return
 
+    connected = bot.is_ready() and bot.ws is not None
+    ping_ms = max(0, round(bot.latency * 1000))
+    record_bot_status(True, connected, ping_ms)
     await interaction.response.send_message(
         embed=bot.build_bot_status_embed()
     )
