@@ -404,6 +404,8 @@ class LiveBot(commands.Bot):
         self._commands_synced = False
         self._commands_sync_lock = asyncio.Lock()
         self._bot_update_logged = False
+        self._started_at = datetime.datetime.now(datetime.timezone.utc)
+        self._status_messages: dict[int, int] = {}
 
     async def setup_hook(self):
         """DB初期化・永続View登録・定期タスク開始を行う。"""
@@ -423,6 +425,61 @@ class LiveBot(commands.Bot):
         self.check_simultaneous_watch_task.start()
         self.close_expired_first_verify_task.start()
         self.update_member_stats_task.start()
+        self.update_bot_status_task.start()
+
+    def _format_uptime(self) -> str:
+        """BOTの起動からの経過時間を表示用文字列で返す。"""
+        elapsed = datetime.datetime.now(datetime.timezone.utc) - self._started_at
+        total_seconds = max(0, int(elapsed.total_seconds()))
+        days, remainder = divmod(total_seconds, 86400)
+        hours, remainder = divmod(remainder, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        if days:
+            return f"{days}日 {hours}時間 {minutes}分"
+        if hours:
+            return f"{hours}時間 {minutes}分 {seconds}秒"
+        return f"{minutes}分 {seconds}秒"
+
+    def build_bot_status_embed(self) -> discord.Embed:
+        """BOT接続状態を表示するEmbedを作成する。"""
+        latency_ms = max(0, round(self.latency * 1000))
+        connected = self.is_ready() and self.ws is not None
+        if latency_ms <= 100:
+            latency_text = f"{latency_ms} ms"
+            ping_status = "良好"
+            color = discord.Color.green()
+        elif latency_ms <= 250:
+            latency_text = f"{latency_ms} ms"
+            ping_status = "やや高い"
+            color = discord.Color.orange()
+        else:
+            latency_text = f"{latency_ms} ms"
+            ping_status = "不安定"
+            color = discord.Color.red()
+
+        embed = discord.Embed(
+            title="BOTステータス",
+            color=color if connected else discord.Color.dark_red()
+        )
+        embed.add_field(
+            name="接続状態",
+            value="🟢 オンライン" if connected else "🔴 オフライン",
+            inline=True
+        )
+        embed.add_field(
+            name="Discord Ping",
+            value=f"{latency_text}（{ping_status}）",
+            inline=True
+        )
+        embed.add_field(name="稼働時間", value=self._format_uptime(), inline=True)
+        embed.add_field(
+            name="コマンド同期",
+            value="✅ 完了" if self._commands_synced else "⏳ 同期中",
+            inline=True
+        )
+        updated_at = datetime.datetime.now(JST).strftime("%Y/%m/%d %H:%M:%S JST")
+        embed.set_footer(text=f"最終更新: {updated_at} ｜ 10秒ごとに更新")
+        return embed
 
     async def _fetch_audit_entry(
         self,
@@ -653,6 +710,23 @@ class LiveBot(commands.Bot):
         """全サーバーの人数表示ボイスチャンネルを1分ごと更新する。"""
         for guild in self.guilds:
             await self._update_member_stats(guild)
+
+    @tasks.loop(seconds=10)
+    async def update_bot_status_task(self):
+        """/botstatusで表示したカードを10秒ごとに更新する。"""
+        embed = self.build_bot_status_embed()
+        for message_id, channel_id in list(self._status_messages.items()):
+            channel = self.get_channel(channel_id)
+            if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+                self._status_messages.pop(message_id, None)
+                continue
+            try:
+                message = await channel.fetch_message(message_id)
+                await message.edit(embed=embed)
+            except (discord.NotFound, discord.Forbidden):
+                self._status_messages.pop(message_id, None)
+            except discord.HTTPException as error:
+                print(f"[BOTステータス更新エラー] channel={channel_id}: {error}")
 
     @tasks.loop(minutes=1)
     async def check_unlock_task(self):
@@ -934,6 +1008,25 @@ async def admin_panel(interaction: discord.Interaction):
         view=AdminPagerView(),
         ephemeral=True
     )
+
+
+@bot.tree.command(name="botstatus", description="BOTとの接続状態とPingをカードで表示します")
+async def bot_status(interaction: discord.Interaction):
+    if interaction.guild is None or interaction.channel is None:
+        await interaction.response.send_message(
+            "サーバー内のチャンネルで実行してください。",
+            ephemeral=True
+        )
+        return
+
+    await interaction.response.send_message(
+        embed=bot.build_bot_status_embed()
+    )
+    try:
+        message = await interaction.original_response()
+        bot._status_messages[message.id] = message.channel.id
+    except discord.HTTPException as error:
+        print(f"[BOTステータスカード登録エラー] channel={interaction.channel_id}: {error}")
 
 
 @bot.tree.command(name="stats", description="人数表示用ボイスチャンネルを作成します")
