@@ -94,7 +94,7 @@ class VerifyCodeModal(discord.ui.Modal, title="第二認証コード"):
         placeholder="123456",
         required=True,
         min_length=6,
-        max_length=6
+        max_length=12
     )
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -256,7 +256,7 @@ class VerifyButtonView(discord.ui.View):
             ),
             color=discord.Color.orange()
         )
-        dm_embed.add_field(name="6桁コード", value=f"```{code}```", inline=False)
+        dm_embed.add_field(name="6桁コード", value=code, inline=False)
         dm_embed.add_field(
             name="有効期限",
             value=(
